@@ -1,0 +1,501 @@
+/* ============================================
+   EMS H5 移动端样式
+   Claude风格 | 活力橙色调 | 知性编辑布局
+   ============================================ */
+
+/* H5 全局样式 */
+.h5-page {
+  min-height: 100vh;
+  background: var(--color-bg-primary);
+}
+
+/* H5 头部 */
+.h5-header {
+  position: sticky;
+  top: 0;
+  z-index: 100;
+  background: rgba(250, 249, 245, 0.95);
+  backdrop-filter: blur(10px);
+  border-bottom: 1px solid var(--color-border);
+}
+
+.h5-header-title {
+  font-size: 17px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+}
+
+/* H5 卡片 */
+.h5-card {
+  background: var(--color-bg-card);
+  border-radius: var(--radius-very);
+  padding: var(--space-lg);
+  margin-bottom: var(--space-md);
+  box-shadow: var(--shadow-sm);
+  transition: all var(--transition-fast);
+  border: 1px solid var(--color-border);
+}
+
+.h5-card:active {
+  transform: scale(0.98);
+}
+
+.h5-card-elevated {
+  background: var(--color-bg-elevated);
+  border-radius: var(--radius-very);
+  padding: var(--space-xl);
+  margin-bottom: var(--space-lg);
+  box-shadow: var(--shadow-card);
+  border: 1px solid var(--color-border);
+}
+
+/* H5 按钮样式 */
+.h5-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--space-sm);
+  padding: 12px var(--space-xl);
+  border-radius: var(--radius-generous);
+  font-size: 15px;
+  font-weight: 500;
+  border: none;
+  cursor: pointer;
+  transition: all var(--transition-fast);
+  font-family: var(--font-sans);
+}
+
+.h5-btn-primary {
+  background: var(--color-terracotta);
+  color: #faf9f5;
+  box-shadow: 0 4px 12px rgba(232, 117, 58, 0.25);
+}
+
+.h5-btn-primary:active {
+  transform: scale(0.96);
+  box-shadow: 0 2px 6px rgba(232, 117, 58, 0.25);
+}
+
+.h5-btn-success {
+  background: var(--color-success);
+  color: #faf9f5;
+  box-shadow: 0 4px 12px rgba(107, 142, 35, 0.25);
+}
+
+.h5-btn-warning {
+  background: var(--color-warning);
+  color: #faf9f5;
+  box-shadow: 0 4px 12px rgba(217, 119, 87, 0.25);
+}
+
+.h5-btn-danger {
+  background: var(--color-danger);
+  color: #faf9f5;
+  box-shadow: 0 4px 12px rgba(181, 51, 51, 0.25);
+}
+
+/* H5 标签 */
+.h5-tag {
+  display: inline-flex;
+  align-items: center;
+  padding: 4px 10px;
+  border-radius: var(--radius-subtle);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.h5-tag-primary {
+  background: var(--color-primary-dim);
+  color: var(--color-terracotta);
+}
+
+.h5-tag-success {
+  background: var(--color-success-dim);
+  color: var(--color-success);
+}
+
+.h5-tag-warning {
+  background: var(--color-warning-dim);
+  color: var(--color-warning);
+}
+
+.h5-tag-danger {
+  background: var(--color-danger-dim);
+  color: var(--color-danger);
+}
+
+.h5-tag-gray {
+  background: var(--color-bg-tertiary);
+  color: var(--color-text-tertiary);
+}
+
+/* H5 状态指示器 */
+.h5-status-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.h5-status-dot::before {
+  content: '';
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: currentColor;
+}
+
+.h5-status-dot.success { color: var(--color-success); }
+.h5-status-dot.warning { color: var(--color-warning); }
+.h5-status-dot.danger { color: var(--color-danger); }
+.h5-status-dot.info { color: var(--color-info); }
+
+/* H5 统计卡片 */
+.h5-stats-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
+  gap: var(--space-md);
+  padding: var(--space-lg);
+}
+
+.h5-stat-card {
+  background: var(--color-bg-card);
+  border-radius: var(--radius-very);
+  padding: var(--space-lg);
+  text-align: center;
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
+}
+
+.h5-stat-value {
+  font-size: 28px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  line-height: 1;
+  margin-bottom: 4px;
+  font-family: var(--font-serif);
+}
+
+.h5-stat-label {
+  font-size: 12px;
+  color: var(--color-text-tertiary);
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  font-weight: 500;
+}
+
+/* H5 列表项 */
+.h5-list-item {
+  display: flex;
+  align-items: center;
+  padding: 14px var(--space-lg);
+  background: var(--color-bg-card);
+  border-radius: var(--radius-generous);
+  margin-bottom: var(--space-sm);
+  transition: all var(--transition-fast);
+  border: 1px solid var(--color-border);
+}
+
+.h5-list-item:active {
+  background: var(--color-bg-card-hover);
+  transform: scale(0.98);
+}
+
+.h5-list-item-icon {
+  width: 44px;
+  height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-primary-dim);
+  border-radius: var(--radius-generous);
+  margin-right: var(--space-md);
+  color: var(--color-terracotta);
+}
+
+.h5-list-item-content {
+  flex: 1;
+  min-width: 0;
+}
+
+.h5-list-item-title {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  margin-bottom: 2px;
+  font-family: var(--font-sans);
+}
+
+.h5-list-item-desc {
+  font-size: 13px;
+  color: var(--color-text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.h5-list-item-arrow {
+  color: var(--color-text-muted);
+  margin-left: var(--space-sm);
+}
+
+/* H5 快捷操作网格 */
+.h5-action-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: var(--space-lg);
+  padding: var(--space-xl) var(--space-lg);
+  background: var(--color-bg-card);
+  border-radius: var(--radius-very);
+  margin-bottom: var(--space-lg);
+  border: 1px solid var(--color-border);
+}
+
+.h5-action-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: var(--space-sm);
+  cursor: pointer;
+}
+
+.h5-action-icon {
+  width: 52px;
+  height: 52px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-bg-tertiary);
+  border-radius: var(--radius-very);
+  color: var(--color-terracotta);
+  transition: all var(--transition-fast);
+}
+
+.h5-action-item:active .h5-action-icon {
+  transform: scale(0.92);
+  background: var(--color-primary-dim);
+}
+
+.h5-action-label {
+  font-size: 12px;
+  color: var(--color-text-secondary);
+  text-align: center;
+  font-weight: 500;
+}
+
+/* H5 用户卡片 */
+.h5-user-card {
+  display: flex;
+  align-items: center;
+  padding: var(--space-xl);
+  background: var(--color-terracotta);
+  border-radius: var(--radius-high);
+  margin-bottom: var(--space-xl);
+  color: #faf9f5;
+}
+
+.h5-user-avatar {
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(250, 249, 245, 0.2);
+  border-radius: var(--radius-very);
+  margin-right: 14px;
+  color: #faf9f5;
+}
+
+.h5-user-name {
+  font-size: 18px;
+  font-weight: 500;
+  margin-bottom: 2px;
+  font-family: var(--font-serif);
+}
+
+.h5-user-role {
+  font-size: 13px;
+  opacity: 0.85;
+}
+
+/* H5 分组标题 */
+.h5-section-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: var(--space-lg) var(--space-lg) var(--space-md);
+}
+
+.h5-section-title-text {
+  font-size: 15px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  font-family: var(--font-serif);
+}
+
+.h5-section-title-more {
+  font-size: 13px;
+  color: var(--color-terracotta);
+}
+
+/* H5 空状态 */
+.h5-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding: 60px var(--space-xl);
+  color: var(--color-text-tertiary);
+}
+
+.h5-empty-icon {
+  font-size: 64px;
+  margin-bottom: var(--space-lg);
+  opacity: 0.4;
+}
+
+.h5-empty-text {
+  font-size: 14px;
+  color: var(--color-text-tertiary);
+}
+
+/* H5 进度条 */
+.h5-progress-track {
+  height: 6px;
+  background: var(--color-bg-tertiary);
+  border-radius: 3px;
+  overflow: hidden;
+}
+
+.h5-progress-fill {
+  height: 100%;
+  background: var(--color-terracotta);
+  border-radius: 3px;
+  transition: width 0.3s ease;
+}
+
+/* H5 底部安全区 */
+.h5-safe-bottom {
+  padding-bottom: env(safe-area-inset-bottom, 20px);
+}
+
+/* H5 浮动按钮 */
+.h5-fab {
+  position: fixed;
+  right: 20px;
+  bottom: calc(20px + env(safe-area-inset-bottom, 0));
+  width: 56px;
+  height: 56px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--color-terracotta);
+  border-radius: var(--radius-very);
+  box-shadow: var(--shadow-lg);
+  color: #faf9f5;
+  z-index: 100;
+}
+
+.h5-fab:active {
+  transform: scale(0.92);
+}
+
+/* H5 搜索框 */
+.h5-search-box {
+  display: flex;
+  align-items: center;
+  padding: 12px var(--space-lg);
+  background: var(--color-bg-card);
+  border-radius: var(--radius-generous);
+  margin: 0 var(--space-lg) var(--space-lg);
+  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--color-border);
+}
+
+.h5-search-input {
+  flex: 1;
+  border: none;
+  background: none;
+  font-size: 14px;
+  color: var(--color-text-primary);
+  outline: none;
+}
+
+.h5-search-input::placeholder {
+  color: var(--color-text-tertiary);
+}
+
+.h5-search-icon {
+  color: var(--color-text-tertiary);
+  margin-right: 10px;
+}
+
+/* H5 Tab 样式优化 */
+.h5-tabs {
+  --tabs-bottom-bar-color: var(--color-terracotta);
+  --tab-active-text-color: var(--color-terracotta);
+  --tab-font-size: 15px;
+}
+
+.h5-tabs .van-tab {
+  font-weight: 500;
+}
+
+/* H5 详情页头部 */
+.h5-detail-header {
+  padding: var(--space-xl);
+  background: var(--color-bg-card);
+  border-radius: 0 0 var(--radius-high) var(--radius-high);
+  box-shadow: var(--shadow-md);
+  border: 1px solid var(--color-border);
+}
+
+.h5-detail-title {
+  font-size: 20px;
+  font-weight: 500;
+  color: var(--color-text-primary);
+  margin-bottom: var(--space-sm);
+  font-family: var(--font-serif);
+}
+
+.h5-detail-subtitle {
+  font-size: 14px;
+  color: var(--color-text-tertiary);
+}
+
+/* H5 信息行 */
+.h5-info-row {
+  display: flex;
+  align-items: center;
+  padding: 12px 0;
+  border-bottom: 1px solid var(--color-border);
+}
+
+.h5-info-row:last-child {
+  border-bottom: none;
+}
+
+.h5-info-label {
+  width: 80px;
+  font-size: 13px;
+  color: var(--color-text-secondary);
+}
+
+.h5-info-value {
+  flex: 1;
+  font-size: 14px;
+  color: var(--color-text-primary);
+}
+
+/* 暗色模式适配 */
+@media (prefers-color-scheme: dark) {
+  .h5-header {
+    background: rgba(26, 26, 19, 0.95);
+    border-bottom-color: var(--color-border);
+  }
+
+  .h5-detail-header {
+    background: var(--color-bg-card);
+  }
+}
