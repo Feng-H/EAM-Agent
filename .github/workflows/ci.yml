@@ -99,17 +99,19 @@ jobs:
           instabox jobs logs "$BOX_NAME" "$JOB"
 
       # Container path stays covered: the image, the compose wiring and the
-      # real HTTP surface, not just `go test`.
+      # real HTTP surface, not just `go test`. Backgrounded because building the
+      # backend image exceeds the 600s ceiling on a plain `instabox exec`.
       - name: Backend Container Smoke (compose)
         run: |
-          instabox exec "$BOX_NAME" -- "
+          instabox exec --background "$BOX_NAME" -- "
             set -e
             cd $BOX_DIR
             cp .env.example .env
             sed -i 's/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=ci-pass/' .env
             echo 'EMS_JWT_SECRET=ci-secret-not-for-production' >> .env
+            docker compose build backend
             docker compose up -d postgres redis backend
-            for i in \$(seq 1 90); do
+            for i in \$(seq 1 150); do
               code=\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/health || true)
               [ \"\$code\" = '200' ] && { echo \"backend healthy after \${i}s\"; break; }
               sleep 2
@@ -125,7 +127,11 @@ jobs:
               exit 1
             fi
             echo 'login → 401 against PostgreSQL: OK'
-          "
+          " > /tmp/smokejob.txt 2>&1
+          JOB=$(head -1 /tmp/smokejob.txt)
+          echo "smoke job: $JOB"
+          instabox jobs wait "$BOX_NAME" "$JOB"
+          instabox jobs logs "$BOX_NAME" "$JOB"
 
       - name: Teardown Sandbox
         if: always()
