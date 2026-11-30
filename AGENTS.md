@@ -86,7 +86,7 @@ EMS (Equipment Management System) is a unified equipment management platform for
 | **maintenance** | 2 | Execute repair tasks, Level 2 maintenance, consume spare parts | Receive work orders, fill repair records |
 | **operator** | 1 | Execute daily inspections, Level 1 maintenance, report faults | Access only to equipment they operate |
 
-Users can apply for accounts (requires admin approval). Self-registered accounts must change the password on first login; seeded demo accounts are not forced to.
+Users can apply for accounts (requires admin approval). All new users have `must_change_password=true` by default, including seeded accounts; public demo accounts have that flag cleared after seeding.
 
 ## Tech Stack
 
