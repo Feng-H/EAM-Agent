@@ -4,34 +4,44 @@ import (
 	"testing"
 	"time"
 
+	agentrepo "github.com/ems/backend/internal/agent/repository"
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/agent/tool"
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
+	"github.com/ems/backend/internal/testdb"
+	"gorm.io/gorm"
 )
 
-func setupRepairAuditTest() (*RepairAuditAnalyzer, *memory.Store) {
-	config.Cfg = &config.Config{
-		Storage: config.StorageConfig{Mode: "memory"},
-	}
-	store := memory.GetStore()
+func setupRepairAuditTest(t *testing.T) (*RepairAuditAnalyzer, *gorm.DB, testdb.Org) {
+	t.Helper()
+	db := testdb.Setup(t)
+	org := testdb.SeedOrg(t, db)
 	rt := tool.NewRepairTool()
-	ret := tool.NewRetrievalTool(nil)
-	return NewRepairAuditAnalyzer(ret, rt), store
+	ret := tool.NewRetrievalTool(agentrepo.NewDBAgentRepository(db))
+	return NewRepairAuditAnalyzer(ret, rt), db, org
+}
+
+// seedAuditOrder creates a repair order for the audit analyzer fixtures.
+func seedAuditOrder(t *testing.T, db *gorm.DB, reporterID, equipmentID uint, fault string, created time.Time) model.RepairOrder {
+	t.Helper()
+	order := model.RepairOrder{
+		EquipmentID:      equipmentID,
+		ReporterID:       reporterID,
+		Status:           model.RepairClosed,
+		FaultDescription: fault,
+	}
+	order.CreatedAt = created
+	if err := db.Create(&order).Error; err != nil {
+		t.Fatalf("seed repair order: %v", err)
+	}
+	return order
 }
 
 func TestAnalyze_NoAnomalies(t *testing.T) {
-	a, store := setupRepairAuditTest()
+	a, db, org := setupRepairAuditTest(t)
+	testdb.SeedEquipment(t, db, org, "EQ-AUDIT-CLEAN")
 
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{
-		BaseModel:  model.BaseModel{ID: eqID},
-		WorkshopID: 1,
-	}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
-
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
 	req := &dto.RepairAuditRequest{}
 
 	data, err := a.Analyze(req, user)
@@ -44,32 +54,15 @@ func TestAnalyze_NoAnomalies(t *testing.T) {
 }
 
 func TestAnalyze_RepeatFailure(t *testing.T) {
-	a, store := setupRepairAuditTest()
-
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{
-		BaseModel:  model.BaseModel{ID: eqID},
-		WorkshopID: 1,
-	}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
+	a, db, org := setupRepairAuditTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-AUDIT-REPEAT")
+	reporter := testdb.SeedUser(t, db, org, "reporter", model.RoleOperator)
 
 	now := time.Now()
-	o1 := store.NextID()
-	store.RepairOrders[o1] = &model.RepairOrder{
-		BaseModel:        model.BaseModel{ID: o1, CreatedAt: now},
-		EquipmentID:      eqID,
-		Status:           model.RepairClosed,
-		FaultDescription: "电机异响严重",
-	}
-	o2 := store.NextID()
-	store.RepairOrders[o2] = &model.RepairOrder{
-		BaseModel:        model.BaseModel{ID: o2, CreatedAt: now.Add(-24 * time.Hour)},
-		EquipmentID:      eqID,
-		Status:           model.RepairClosed,
-		FaultDescription: "电机异响频繁",
-	}
+	seedAuditOrder(t, db, reporter.ID, eq.ID, "电机异响严重", now)
+	seedAuditOrder(t, db, reporter.ID, eq.ID, "电机异响频繁", now.Add(-24*time.Hour))
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
 	req := &dto.RepairAuditRequest{}
 
 	data, err := a.Analyze(req, user)
@@ -89,28 +82,17 @@ func TestAnalyze_RepeatFailure(t *testing.T) {
 }
 
 func TestAnalyze_HighCost(t *testing.T) {
-	a, store := setupRepairAuditTest()
+	a, db, org := setupRepairAuditTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-AUDIT-COST")
+	reporter := testdb.SeedUser(t, db, org, "reporter", model.RoleOperator)
 
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{
-		BaseModel:  model.BaseModel{ID: eqID},
-		WorkshopID: 1,
-	}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
-
-	o1 := store.NextID()
-	store.RepairOrders[o1] = &model.RepairOrder{
-		BaseModel:        model.BaseModel{ID: o1, CreatedAt: time.Now()},
-		EquipmentID:      eqID,
-		Status:           model.RepairClosed,
-		FaultDescription: "液压系统故障",
-		CostDetail: &model.RepairCostDetail{
-			SparePartCost: 4000.0,
-			LaborCost:     2000.0,
-		},
+	order := seedAuditOrder(t, db, reporter.ID, eq.ID, "液压系统故障", time.Now())
+	cost := model.RepairCostDetail{OrderID: order.ID, SparePartCost: 4000.0, LaborCost: 2000.0}
+	if err := db.Create(&cost).Error; err != nil {
+		t.Fatalf("seed cost detail: %v", err)
 	}
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
 	req := &dto.RepairAuditRequest{}
 
 	data, err := a.Analyze(req, user)

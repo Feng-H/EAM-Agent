@@ -457,8 +457,16 @@ When writing raw SQL queries in repository layer, always use the GORM-generated 
 ## Testing Guidelines
 
 - All new Go packages with business logic must include `_test.go` files covering core functions
-- Tests use memory mode (`config.Cfg.Storage.Mode = "memory"`), no external services required
-- Test pattern: set `config.Cfg` directly, use `memory.GetStore()` to construct mock data
+- **Tests run against real PostgreSQL** (the memory storage mode was removed in T01/T03). There is no in-memory fake: a test that never touches the database is not exercising the path production uses.
+- Test pattern: `db := testdb.Setup(t)` (in `internal/testdb`) then seed with `testdb.SeedOrg` / `SeedEquipment` / `SeedUser`. `Setup` migrates every model into a per-process schema, wires `repository.DB` and `config.Cfg`, and truncates before/after each test.
+- Each test binary gets its own PostgreSQL schema, so `go test ./...` may run packages in parallel without tests stepping on each other's rows.
+- Local prerequisite (tests **fail**, never skip, when the database is unreachable):
+  ```bash
+  docker run -d --name ems-test-pg -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 \
+    -e POSTGRES_DB=ems_test -p 5432:5432 postgres:15-alpine
+  ```
+  Override the connection with `EMS_TEST_DATABASE_DSN` when needed.
+- **Seeding through the database surfaces real constraints** (foreign keys, unique indexes) that the memory store never enforced. When a fixture needs a parent row, seed it — don't relax the constraint.
 - Use standard library `testing.T` for assertions, no third-party assertion libraries
 - Pure data definition packages (model, dto) do not need tests
 - HTTP handler layer (api/v1, controller) is exempt for now; focus on service/analyzer/tool/policy layers

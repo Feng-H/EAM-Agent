@@ -545,3 +545,47 @@ type UserAPIKey struct {
 	ExpiresAt   *time.Time `json:"expires_at"`
 	IsActive    bool       `json:"is_active" gorm:"default:true"`
 }
+
+// AllModels returns every GORM model in migration order.
+// Used by AutoMigrate in main.go and by test database fixtures, so the
+// schema a test sees always matches the schema production migrates.
+func AllModels() []interface{} {
+	return []interface{}{
+		&Base{},
+		&Factory{},
+		&Workshop{},
+		&User{},
+		&EquipmentType{},
+		&Equipment{},
+		&InspectionTemplate{},
+		&InspectionItem{},
+		&InspectionTask{},
+		&InspectionRecord{},
+		&RepairOrder{},
+		&RepairLog{},
+		&MaintenancePlan{},
+		&MaintenancePlanItem{},
+		&MaintenanceTask{},
+		&MaintenanceRecord{},
+		&SparePart{},
+		&SparePartInventory{},
+		&SparePartConsumption{},
+		&SparePartTransaction{},
+		&KnowledgeArticle{},
+		&ManualDocument{},
+		&ManualChunk{},
+		&RepairCostDetail{},
+		&EquipmentRuntimeSnapshot{},
+		&AgentSession{},
+		&AgentArtifact{},
+		&AgentEvidenceLink{},
+		&AgentUsage{},
+		&AgentSkill{},
+		&AgentKnowledge{},
+		&AgentExperience{},
+		&AgentConversation{},
+		&AgentMessage{},
+		&AgentPushSubscription{},
+		&UserAPIKey{},
+	}
+}
