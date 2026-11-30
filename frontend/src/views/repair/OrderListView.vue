@@ -140,7 +140,7 @@
               执行
             </el-button>
             <el-button
-              v-if="row.status === 'testing' || row.status === 'confirmed'"
+              v-if="row.status === 'confirmed'"
               type="warning"
               size="small"
               link

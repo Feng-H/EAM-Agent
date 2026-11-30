@@ -282,12 +282,12 @@ func (ctrl *AgentController) AuditKnowledge(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Only admin or manager can audit knowledge
-	if role != "admin" && role != "manager" {
+	// Only admin or supervisor can audit knowledge
+	if role != "admin" && role != "supervisor" {
 		c.JSON(http.StatusForbidden, dto.AgentErrorEnvelope{
 			Success: false,
 			TraceID: trace.GenerateTraceID(),
-			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or manager can audit knowledge"},
+			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or supervisor can audit knowledge"},
 		})
 		return
 	}
@@ -311,12 +311,12 @@ func (ctrl *AgentController) ListKnowledges(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Only admin or manager can list knowledge drafts
-	if role != "admin" && role != "manager" {
+	// Only admin or supervisor can list knowledge drafts
+	if role != "admin" && role != "supervisor" {
 		c.JSON(http.StatusForbidden, dto.AgentErrorEnvelope{
 			Success: false,
 			TraceID: trace.GenerateTraceID(),
-			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or manager can list knowledge drafts"},
+			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or supervisor can list knowledge drafts"},
 		})
 		return
 	}
@@ -447,12 +447,12 @@ func (ctrl *AgentController) ListSkills(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Only admin or manager can list skills (drafts)
-	if role != "admin" && role != "manager" {
+	// Only admin or supervisor can list skills (drafts)
+	if role != "admin" && role != "supervisor" {
 		c.JSON(http.StatusForbidden, dto.AgentErrorEnvelope{
 			Success: false,
 			TraceID: trace.GenerateTraceID(),
-			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or manager can list skills"},
+			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or supervisor can list skills"},
 		})
 		return
 	}
@@ -477,12 +477,12 @@ func (ctrl *AgentController) CreateSkill(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Only admin or manager can create skills
-	if role != "admin" && role != "manager" {
+	// Only admin or supervisor can create skills
+	if role != "admin" && role != "supervisor" {
 		c.JSON(http.StatusForbidden, dto.AgentErrorEnvelope{
 			Success: false,
 			TraceID: trace.GenerateTraceID(),
-			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or manager can create skills"},
+			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or supervisor can create skills"},
 		})
 		return
 	}
@@ -523,12 +523,12 @@ func (ctrl *AgentController) GetSkill(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Only admin or manager can see full skill details
-	if role != "admin" && role != "manager" {
+	// Only admin or supervisor can see full skill details
+	if role != "admin" && role != "supervisor" {
 		c.JSON(http.StatusForbidden, dto.AgentErrorEnvelope{
 			Success: false,
 			TraceID: trace.GenerateTraceID(),
-			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or manager can access skill details"},
+			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or supervisor can access skill details"},
 		})
 		return
 	}
@@ -560,12 +560,12 @@ func (ctrl *AgentController) UpdateSkill(c *gin.Context) {
 	if !ok {
 		return
 	}
-	// Only admin or manager can update skills
-	if role != "admin" && role != "manager" {
+	// Only admin or supervisor can update skills
+	if role != "admin" && role != "supervisor" {
 		c.JSON(http.StatusForbidden, dto.AgentErrorEnvelope{
 			Success: false,
 			TraceID: trace.GenerateTraceID(),
-			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or manager can update skills"},
+			Error:   dto.AgentErrDetail{Code: "FORBIDDEN", Message: "Only admin or supervisor can update skills"},
 		})
 		return
 	}
