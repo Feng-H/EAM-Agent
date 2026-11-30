@@ -158,24 +158,33 @@ jobs:
             instabox rm "$BOX_NAME" --yes || true
           fi
 
-      - name: Notify Failure to Discord
+      - name: Notify Failure to Feishu
         if: failure()
         env:
-          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
         run: |
-          if [ -n "$DISCORD_WEBHOOK_URL" ]; then
-            curl -s -H "Content-Type: application/json" -X POST -d '{
-              "embeds": [{
-                "title": "🚨 EAM-Agent CI 失败",
-                "color": 15158332,
-                "description": "InstaBox 云端 CI（后端测试 / 前端构建 / 容器冒烟）未通过。",
-                "fields": [
-                  {"name": "分支", "value": "'"${GITHUB_REF_NAME}"'", "inline": true},
-                  {"name": "提交", "value": "'"${GITHUB_SHA:0:7}"'", "inline": true},
-                  {"name": "触发者", "value": "'"${GITHUB_ACTOR}"'", "inline": true},
-                  {"name": "Run 详情", "value": "[点击查看 GitHub Actions 完整日志]('"${GITHUB_SERVER_URL}"'/'"${GITHUB_REPOSITORY}"'/actions/runs/'"${GITHUB_RUN_ID}"')"}
-                ],
-                "footer": {"text": "可直接在 Discord 回复「自动修复 CI」让 Hermes 介入排查"}
-              }]
-            }' "$DISCORD_WEBHOOK_URL" || true
+          if [ -n "$FEISHU_WEBHOOK_URL" ]; then
+            PAYLOAD=$(jq -n \
+              --arg branch "$GITHUB_REF_NAME" \
+              --arg sha "${GITHUB_SHA:0:7}" \
+              --arg actor "$GITHUB_ACTOR" \
+              --arg url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+              '{
+                "msg_type": "interactive",
+                "card": {
+                  "config": {"wide_screen_mode": true},
+                  "header": {
+                    "title": {"tag": "plain_text", "content": "🚨 EAM-Agent CI 失败"},
+                    "template": "red"
+                  },
+                  "elements": [{
+                    "tag": "div",
+                    "text": {
+                      "tag": "lark_md",
+                      "content": ("InstaBox 云端 CI（后端测试 / 前端构建 / 容器冒烟）未通过。\n**分支**: " + $branch + "\n**提交**: " + $sha + "\n**触发者**: " + $actor + "\n[点击查看 Actions 完整日志](" + $url + ")")
+                    }
+                  }]
+                }
+              }')
+            curl -sS -H "Content-Type: application/json" -X POST -d "$PAYLOAD" "$FEISHU_WEBHOOK_URL" || true
           fi
