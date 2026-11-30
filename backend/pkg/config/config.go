@@ -13,7 +13,6 @@ import (
 
 type Config struct {
 	Server   ServerConfig
-	Storage  StorageConfig
 	Database DatabaseConfig
 	Redis    RedisConfig
 	JWT      JWTConfig
@@ -27,10 +26,6 @@ type ServerConfig struct {
 	Port        int
 	Mode        string
 	CORSOrigins []string `mapstructure:"cors_origins"`
-}
-
-type StorageConfig struct {
-	Mode string // memory 或 database
 }
 
 type DatabaseConfig struct {
@@ -133,12 +128,11 @@ func Validate() error {
 		return fmt.Errorf("config not loaded")
 	}
 
-	// Storage mode: "memory" was removed (T01). Refuse to start so a stale
-	// EMS_STORAGE_MODE cannot silently lock the server: it would boot
-	// "healthy" (DB, seeds, /health 200) while login and every service-layer
-	// memory branch read an empty store and reject all users.
-	if Cfg.Storage.Mode == "memory" {
-		return fmt.Errorf(`storage mode "memory" was removed in T01; set EMS_STORAGE_MODE=database (single-storage-mode convergence)`)
+	// Single storage mode (T03): PostgreSQL only. EMS_STORAGE_MODE is no longer
+	// read anywhere, so a stale value cannot change behaviour — warn instead of
+	// failing, so an operator who expects "memory" learns why nothing changed.
+	if mode, ok := os.LookupEnv("EMS_STORAGE_MODE"); ok && mode != "" && mode != "database" {
+		log.Printf("WARNING: EMS_STORAGE_MODE=%q is ignored; this build always uses the database (memory mode removed)", mode)
 	}
 
 	// JWT secret validation
@@ -150,7 +144,7 @@ func Validate() error {
 	}
 
 	// Database password validation in release mode
-	if Cfg.Storage.Mode == "database" && Cfg.Server.Mode == "release" {
+	if Cfg.Server.Mode == "release" {
 		if Cfg.Database.Password == "ems123" || Cfg.Database.Password == "" {
 			log.Println("WARNING: Database password appears to be a default or empty. Set EMS_DATABASE_PASSWORD for production use.")
 		}
@@ -166,7 +160,6 @@ func applyEnvOverrides(cfg *Config) error {
 	if corsEnv, ok := os.LookupEnv("EMS_CORS_ORIGINS"); ok && corsEnv != "" {
 		cfg.Server.CORSOrigins = strings.Split(corsEnv, ",")
 	}
-	overrideString(&cfg.Storage.Mode, "EMS_STORAGE_MODE", "STORAGE_MODE")
 
 	if err := overrideInt(&cfg.Server.Port, "EMS_SERVER_PORT", "SERVER_PORT", "PORT"); err != nil {
 		return err

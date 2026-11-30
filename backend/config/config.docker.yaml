@@ -3,9 +3,6 @@ server:
   mode: release
   cors_origins: []  # Set via EMS_CORS_ORIGINS env var (comma-separated)
 
-storage:
-  mode: database # Docker部署使用数据库模式
-
 database:
   host: postgres
   port: 5432

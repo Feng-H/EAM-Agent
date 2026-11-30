@@ -16,15 +16,16 @@ func TestValidate_RejectsPlaceholderInRelease(t *testing.T) {
 	}
 }
 
-func TestValidate_RejectsRemovedMemoryMode(t *testing.T) {
+func TestValidate_IgnoresStaleStorageModeEnv(t *testing.T) {
+	// T03: EMS_STORAGE_MODE no longer exists. A stale value must neither fail
+	// startup nor change behaviour — only warn.
+	t.Setenv("EMS_STORAGE_MODE", "memory")
 	Cfg = &Config{
-		Server:  ServerConfig{Mode: "release"},
-		JWT:     JWTConfig{Secret: "my-strong-random-secret-key-123456"},
-		Storage: StorageConfig{Mode: "memory"},
+		Server: ServerConfig{Mode: "release"},
+		JWT:    JWTConfig{Secret: "my-strong-random-secret-key-123456"},
 	}
-	err := Validate()
-	if err == nil {
-		t.Error("expected error for removed memory storage mode, got nil")
+	if err := Validate(); err != nil {
+		t.Errorf("stale EMS_STORAGE_MODE must not fail validation, got: %v", err)
 	}
 }
 
