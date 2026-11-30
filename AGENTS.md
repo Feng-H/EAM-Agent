@@ -27,6 +27,19 @@ Before reporting completion or opening a PR, the agent MUST run and provide the 
    ```
 *If a test fails or build produces type errors, the work is NOT done. Never submit an untested assumption.*
 
+### Gate 4: Build Environment (Insta box only, 2026-11-30 user directive)
+
+The local VPS is resource-constrained (2 vCPU / 3.6 GB RAM; port 8080 is occupied by Nextcloud). **Do NOT install Go or run Docker for this project locally.** All builds, tests, runs and demos happen in the Insta box cloud sandbox:
+
+- CLI: `instabox` (`~/.local/bin/instabox`), sandbox: `eam-box` (agent-browser template, ships Go 1.27 + Node 22)
+- Push code (tracked files only): `instabox push eam-box /home/ubuntu/eam-agent eam-agent`
+- Backend gate: `instabox exec --background eam-box --cwd /data/home/eam-agent/backend -- 'go build ./... && go test ./...'` then `instabox jobs wait eam-box <job>` / `instabox jobs logs eam-box <job>`
+- Frontend gate: same, in `frontend/`: `npm install && npm run build && npx vue-tsc --noEmit` (no `type-check` script exists; vue-tsc is the equivalent)
+- Public URLs: `instabox port publish eam-box 4173` (frontend `npm run preview -- --host 0.0.0.0 --port 4173`, proxies /api to backend) and `instabox port publish eam-box 8080` (backend, memory mode; admin/admin123)
+- Free tier: auto-suspends after 30 min idle (`instabox wake eam-box`), max 480 min per run
+
+This section overrides local-run instructions elsewhere in this file (`start-dev.sh`, `go run`, `docker-compose`) — those remain as reference for other machines only.
+
 ---
 ## Project Overview
 
