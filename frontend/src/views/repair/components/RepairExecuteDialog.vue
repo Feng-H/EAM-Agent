@@ -67,7 +67,8 @@
 <script setup lang="ts">
 import { ref, reactive, watch } from 'vue'
 import { ElMessage, type FormInstance, type FormRules } from 'element-plus'
-import { repairOrderApi, type RepairOrder } from '@/api/repair'
+import type { RepairOrder } from '@/api/repair'
+import { useRepairActions } from '@/composables/useRepairActions'
 
 const props = defineProps<{
   modelValue: boolean
@@ -80,7 +81,7 @@ const emit = defineEmits<{
 }>()
 
 const formRef = ref<FormInstance>()
-const processing = ref(false)
+const { processing, start: startAction, update: updateAction } = useRepairActions()
 
 const form = reactive({
   solution: '',
@@ -112,15 +113,12 @@ watch(() => props.order, (newOrder) => {
 
 const handleStart = async () => {
   if (!props.order) return
-  processing.value = true
   try {
-    await repairOrderApi.startRepair(props.order.id, {})
+    await startAction(props.order.id)
     ElMessage.success('已开始维修')
     emit('success')
   } catch (error: any) {
     ElMessage.error(error.message || '操作失败')
-  } finally {
-    processing.value = false
   }
 }
 
@@ -128,9 +126,8 @@ const submit = async () => {
   if (!formRef.value || !props.order) return
   await formRef.value.validate(async (valid) => {
     if (!valid) return
-    processing.value = true
     try {
-      await repairOrderApi.updateRepair(props.order.id, {
+      await updateAction(props.order.id, {
         solution: form.solution,
         actual_hours: form.actual_hours,
         spare_parts: form.spare_parts,
@@ -145,8 +142,6 @@ const submit = async () => {
       emit('update:visible', false)
     } catch (error: any) {
       ElMessage.error(error.message || '更新失败')
-    } finally {
-      processing.value = false
     }
   })
 }
