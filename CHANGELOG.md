@@ -1,5 +1,40 @@
 # Changelog
 
+All notable changes to EAM-Agent are documented here.
+
+## [1.2.0] - 2026-11-30
+
+Architecture consolidation release: one storage path, one authorization entry, one workflow owner, one MCP protocol owner, and documentation that matches the code.
+
+### Added
+- **Repair workflow module** (`internal/repairflow`): the seven states and their legal transitions now live in one place. Guards, timestamps, logs and equipment status are derived from the transition, so no handler or agent tool can skip a state.
+- **Multi-factory authorization** (`internal/authz`): one scope type resolves a user's accessible factories for lists, analytics and agent tools.
+- **Multi-factory analytics**: dashboards and rankings accept a set of factories, not just one.
+- **Equipment type update/delete** endpoints.
+- **Statistics indexes** for the queries the dashboards actually run.
+- **MCP dispatcher** (`internal/mcpdispatch`): a single JSON-RPC/MCP implementation shared by stdio (`cmd/eam-mcp`) and SSE, with protocol tests.
+- **Frontend workflow vocabulary** (`api/workflow.ts`) and a shared action composable (`useRepairActions`), so PC and H5 cannot drift on states or operation order.
+- **Documentation set**: operation manual, deployment/operations guide, API reference, and a documentation index.
+
+### Changed
+- **PostgreSQL is the only storage mode.** `pkg/memory`, the parallel memory route tree and 33 `Storage.Mode` branches were removed. `EMS_STORAGE_MODE` is no longer read; a non-`database` value logs a warning and is ignored.
+- **Tests run against a real PostgreSQL** (`internal/testdb`), one schema per test process, with truncation around each test. Failures are never skipped.
+- **Agent service split** from a 1,609-line `agent.go` into responsibility-scoped files (largest 381 lines), with no behavior change.
+- **CI replaced** CNB and the snapshot-based e2e job with a single Insta box pipeline that tests the commit under review.
+- **Transport toast** follows the active UI kit instead of rendering Element Plus toasts on H5.
+- **Docs restructured**: stale phase plans, old deployment notes, review reports and the v0.2 progress file were removed; current guides live in `docs/`.
+
+### Fixed
+- Text-to-SQL tool could read rows outside the caller's factory scope.
+- Agent tool execution could panic when the database handle was nil.
+- Analytics endpoints did not enforce factory permission on all paths.
+- H5 task list showed "completed"/"rejected" states the backend never had, so audited/closed orders rendered raw English.
+- CI could report green while testing a stale snapshot rather than the pushed commit.
+
+### Security
+- API keys stored as SHA-256 hashes with per-key scopes, expiry and minute-level rate limiting.
+- Agent conclusions carry traceable evidence; factory isolation is enforced in the policy layer and in SQL analysis.
+
 ## [1.1.0] - 2026-05-06
 
 ### 🎨 Visual Design Update

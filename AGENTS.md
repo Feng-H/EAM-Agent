@@ -72,7 +72,7 @@ EMS (Equipment Management System) is a unified equipment management platform for
 
 - **Agent Platform**: MCP-compatible tool discovery, API key management, proactive event push
 - **Equipment Lifecycle**: RUL prediction, TCO calculation, retirement evaluation, sub-health detection
-- **Repair Management**: 7-state closed-loop workflow with auto-dispatch and knowledge conversion
+- **Repair Management**: 7-state closed-loop workflow, manual dispatch with knowledge conversion
 - **Management Dashboard**: Multi-dimensional analytics with MTTR/MTBF and factory-level drill-down
 - **Brand Color**: Orange (#E8753A) - vibrant, professional industrial aesthetic
 
@@ -86,11 +86,11 @@ EMS (Equipment Management System) is a unified equipment management platform for
 | **maintenance** | 2 | Execute repair tasks, Level 2 maintenance, consume spare parts | Receive work orders, fill repair records |
 | **operator** | 1 | Execute daily inspections, Level 1 maintenance, report faults | Access only to equipment they operate |
 
-Users can apply for accounts (requires admin approval). First login requires password change.
+Users can apply for accounts (requires admin approval). Self-registered accounts must change the password on first login; seeded demo accounts are not forced to.
 
 ## Tech Stack
 
-### Backend (Go 1.23)
+### Backend (Go 1.24)
 - **Framework**: Gin
 - **ORM**: GORM + PostgreSQL driver
 - **Cache**: Redis (go-redis/v9)
@@ -114,29 +114,36 @@ Users can apply for accounts (requires admin approval). First login requires pas
 ### Backend Architecture
 
 ```
-main.go (routing, dual-mode setup)
+main.go (routing, startup: connect → migrate → seed → serve)
   |
   +-- api/v1/              HTTP handlers (Gin controllers)
   |     auth.go, equipment.go, inspection.go, repair.go,
-  |     maintenance.go, sparepart.go, analytics.go, knowledge.go,
-  |     lark.go, memory.go
+  |     maintenance.go, sparepart.go, analytics.go, knowledge.go, lark.go
   |
   +-- internal/
   |     model/model.go        All GORM models (30+ entities)
   |     dto/                  Request/response DTOs (per domain)
-  |     middleware/auth.go    JWT auth + role-based access control
+  |     middleware/auth.go    JWT / API key auth + role-based access control
   |     service/              Business logic layer
-  |     repository/           Data access layer (GORM for DB, memory.Store for dev)
+  |     repository/           Data access layer (GORM) + SeedDatabase
+  |     repairflow/           The seven-state repair workflow (only owner)
+  |     authz/                Factory scope resolution for multi-factory access
+  |     mcpdispatch/          JSON-RPC / MCP dispatch (stdio + SSE)
+  |     testdb/               Per-process PostgreSQL schema for tests
   |
   +-- internal/agent/         AI Agent subsystem (self-contained domain module)
   |     controller/           Agent HTTP handlers
-  |     service/agent.go      Core orchestration (chat, skills, learning)
+  |     service/agent.go      Core orchestration (chat, skills, learning);
+  |                           split into responsibility files (tools_dispatch,
+  |                           skills_exec, sessions, learning_push, ...)
   |     repository/           Agent data access (IAgentRepository)
   |     analyzer/             Domain analyzers (predictive, repair audit, maintenance)
-  |     tool/                 Agent tools (retrieval, repair data, maintenance data)
+  |     tool/                 Agent tools (retrieval, repair data, maintenance data, SQL)
   |     policy/policy.go      Authorization/scoping per factory
   |     prompt/prompt.go      LLM prompt templates
   |     dto/                  Agent-specific DTOs
+  |
+  +-- cmd/eam-mcp/            Local stdio MCP bridge
   |
   +-- pkg/                    Shared/reusable packages
         config/               Viper config loader
@@ -214,7 +221,7 @@ PC and mobile use **separate route trees** and **separate UI libraries**:
 
 ### 3. Repair Management (维修)
 - Full 7-state closed-loop workflow: pending -> assigned -> in_progress -> testing -> confirmed -> audited -> closed
-- Auto-dispatch: priority to equipment-bound maintenance worker, else public pool or engineer assignment
+- Manual dispatch by admin/supervisor/engineer; the equipment's bound maintenance worker is the recommended assignee (no automatic dispatch is wired up)
 - Spare parts consumption linked to repair orders with cost tracking
 - Priority levels, repair logs, and cost detail breakdowns
 - **Standalone dialog components**: RepairReportDialog, RepairExecuteDialog, RepairAuditDialog, RepairToKnowledgeDialog
@@ -416,10 +423,15 @@ Insta box is the only CI.
 - **Env template**: `.env.example`
 
 ### Documentation
-- **Historical docs**: `docs/archive/` (completed Agent phase docs, old deployment guides, business requirements)
-- **README.md**: Project overview + detailed Feishu bot setup guide
-- **Agent integration guide**: `docs/AGENT_INTEGRATION.md` (MCP-compatible tool discovery, API key management)
-- **Project progress**: `docs/PROJECT_PROGRESS.md` (module completion status)
+- **Docs index**: `docs/README.md` (who should read what; maintenance rules)
+- **Operation manual**: `docs/OPERATIONS_MANUAL.md` (roles, PC/H5 procedures, end-to-end walkthrough, FAQ)
+- **Deployment & operations**: `docs/DEPLOYMENT.md` (topology, env vars, proxy, backup, upgrade, troubleshooting)
+- **API reference**: `docs/API_REFERENCE.md` (routes, roles, 19 agent tools and scopes)
+- **MCP guide**: `docs/MCP_GUIDE.md` (SSE and stdio clients)
+- **Agent integration**: `docs/AGENT_INTEGRATION.md` (tool discovery, API keys, webhook, RAG)
+- **Agent architecture**: `docs/AGENT_ARCHITECTURE.md`
+- **README.md**: Project overview + quick start
+- There is no `docs/archive/`: outdated documents are deleted, git history is the archive.
 
 ## Environment Variables
 
@@ -427,7 +439,7 @@ Key variables (set in `.env`, all prefixed with `EMS_`):
 
 | Variable | Description | Default |
 |----------|-------------|---------|
-| `EMS_STORAGE_MODE` | `memory` or `database` | `memory` |
+| `EMS_STORAGE_MODE` | Ignored (PostgreSQL only; a non-`database` value logs a warning) | — |
 | `EMS_DATABASE_HOST` | PostgreSQL host | `localhost` |
 | `EMS_DATABASE_PORT` | PostgreSQL port | `5432` |
 | `EMS_DATABASE_USER` | PostgreSQL user | `ems` |
@@ -452,7 +464,8 @@ Key variables (set in `.env`, all prefixed with `EMS_`):
 - The Agent subsystem is self-contained with its own controller/service/repository layers
 - Factory-level data isolation is enforced by the Agent policy service
 - All agent conclusions should be backed by traceable evidence from database records
-- When adding new features, implement both `memory` and `database` mode paths
+- Repair status writes must go through `internal/repairflow`; never set a status directly
+- New documentation goes in `docs/` and is linked from `docs/README.md`; do not add an archive folder
 
 ### Agent Platform Architecture
 

@@ -59,23 +59,28 @@
 
 ```
 backend/internal/agent/
-├── controller/agent.go       # 20 个 HTTP 端点
+├── controller/agent.go       # HTTP 端点（清单见 docs/API_REFERENCE.md §11）
 ├── service/
-│   ├── agent.go              # 核心业务：Chat、Skill 执行、反思学习
-│   └── tool_service.go       # 外部 Agent 的工具发现与调用
+│   ├── agent.go              # 组装与核心编排：Chat、Skill 执行、反思学习
+│   ├── tools_dispatch.go     # 工具发现与调用
+│   ├── skills_exec.go        # 技能匹配与执行
+│   ├── sessions.go           # 会话 / 知识草稿
+│   ├── learning_push.go      # 异步学习与事件推送
+│   └── tool_service.go       # 外部 Agent 的工具服务
 ├── repository/
-│   ├── agent.go              # GORM 实现 (PostgreSQL)
-│   └── memory_agent.go       # 内存实现 (开发/演示)
+│   └── agent.go              # GORM 实现 (PostgreSQL)
 ├── analyzer/
 │   ├── maintenance.go        # 保养分析器
 │   ├── repair.go             # 维修审计分析器
 │   └── predictive.go         # 预测性分析器 (RUL/TCO/症状/退役)
 ├── tool/
+│   ├── registry.go           # 工具注册表 + Scope 校验
 │   ├── retrieval.go          # 检索工具 (设备档案 + 混合 RAG)
 │   ├── maintenance.go        # 保养工具 (合规率/计划查询)
-│   └── repair.go             # 维修工具 (故障统计/成本分析)
+│   ├── repair.go             # 维修工具 (故障统计/成本分析)
+│   └── sql_analyst.go        # 只读 SQL（工厂隔离）
 ├── policy/policy.go          # 工厂级数据隔离
-├── prompt/prompt.go          # 6 个 LLM 提示词模板
+├── prompt/prompt.go          # LLM 提示词模板
 └── dto/agent.go              # 全部请求/响应结构体
 ```
 

@@ -7,7 +7,7 @@ EAM-Agent 原生支持 Anthropic 开源的 **MCP (Model Context Protocol 2024-11
 
 ## 一、支持的 MCP Tools (核心工具集)
 
-通过 MCP，外部 Agent 能够调用经过多租户与 RBAC 安全隔离的工业级工具（共计 17 个）：
+通过 MCP，外部 Agent 能够调用经过多租户与 RBAC 安全隔离的工业级工具（共计 19 个，含 1 个别名）：
 
 | 工具分类 | 工具名称 | 功能描述 | 核心入参 |
 | :--- | :--- | :--- | :--- |
@@ -17,16 +17,21 @@ EAM-Agent 原生支持 Anthropic 开源的 **MCP (Model Context Protocol 2024-11
 | **健康与预测** | `get_equipment_health` | 获取设备实时健康评分、劣化状态与 RUL 寿命预测 | `equipment_id` (int) |
 | | `predict_remaining_life` | 专用 RUL 剩余使用寿命预测算法 | `equipment_id` (int) |
 | | `detect_symptoms` | 设备亚健康与隐患征兆识别 | `equipment_id` (int) |
+| | `get_tco_analysis` | 全生命周期总成本（维修+停机+折旧）分析 | `equipment_id` (int) |
 | | `get_retirement_recommendation` | 报废与以旧换新决策评估分析 | `equipment_id` (int) |
 | **工单全流程** | `report_repair` | 设备发生异常时自动创建报修工单 | `equipment_id`, `fault_description`, `priority` |
 | | `update_repair_progress` | 记录排故维修进度、排查动作与过程日志 | `order_id`, `progress_note` |
 | | `close_repair_order` | 故障消缺结案，记录原因与解决方案并关闭工单 | `order_id`, `solution`, `fault_reason` |
 | | `get_failure_stats` | 设备历史故障频率、MTTR、MTBF 统计 | `equipment_id` (int) |
+| | `get_failure_distribution` | 按设备类型统计故障分布 | `equipment_type_id` (int) |
 | | `get_repair_costs` | 工单累计维修成本（人工+备件）统计 | `equipment_id` (int) |
+| | `get_cost_analysis` | 与 `get_repair_costs` 等价（兼容旧名） | `equipment_id` (int) |
 | **备件与维保** | `get_spare_part_inventory` | 检查指定备件在指定厂区的库存保有量与警戒状态 | `spare_part_id`, `factory_id` |
 | | `get_maintenance_compliance`| 点检保养依从性与计划执行率评估 | `equipment_id` (int) |
 | **知识与手册** | `search_manual_knowledge` | 检索设备技术说明书切片、排故手册与图纸知识 | `query` (string) |
 | **深度分析** | `sql_data_analyst` | 安全只读 SQL 引擎，用于跨表宏观多维数据洞察 | `sql_query` (string) |
+
+完整参数、Scope 与返回说明见 [API 参考 §12](./API_REFERENCE.md#12-agent-工具mcp-ready)。
 
 ---
 
@@ -48,7 +53,11 @@ EAM-Agent 提供了完整的个人访问令牌（Personal Access Token）管理�
 
 ### 模式一：本地 stdio 桥接模式（推荐用于 Claude Desktop / 本地命令行）
 
-编译出的 `eam-mcp` 仅 **8.3MB** 单文件，无需在宿主机器安装任何额外语言运行时。
+编译出的 `eam-mcp` 是单个静态二进制，无需在宿主机器安装任何额外语言运行时：
+
+```bash
+make mcp-build          # 产物：bin/eam-mcp
+```
 
 编辑 Claude Desktop 配置文件：
 * **macOS**: `~/Library/Application Support/Claude/claude_desktop_config.json`
@@ -58,7 +67,7 @@ EAM-Agent 提供了完整的个人访问令牌（Personal Access Token）管理�
 {
   "mcpServers": {
     "eam-agent": {
-      "command": "/path/to/EAM-Agent/backend/bin/eam-mcp",
+      "command": "/path/to/EAM-Agent/bin/eam-mcp",
       "env": {
         "EAM_BASE_URL": "https://<your-eam-domain>",
         "EAM_TOKEN": "ems_xxxxxxxxxxxxxxxxxxxxxx"
