@@ -7,6 +7,9 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
+# Runs are parallel per branch, but the account only has five sandbox slots in
+# total (CI + the demo + anything a human keeps). A push to an older commit of
+# the same branch cancels its stale run rather than queueing it behind.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -40,7 +43,8 @@ jobs:
                 [ -n "$box" ] || continue
                 created_ts=$(date -u -d "$created" +%s 2>/dev/null || echo "$NOW")
                 age_minutes=$(( (NOW - created_ts) / 60 ))
-                if [ "$age_minutes" -ge "$GRACE_MINUTES" ]; then
+                state=$(instabox get "$box" --json 2>/dev/null | jq -r '.state // ""')
+                if [ "$state" = "suspended" ] || [ "$age_minutes" -ge "$GRACE_MINUTES" ]; then
                   echo "Reclaiming stale CI sandbox: $box (${age_minutes}m old)"
                   instabox rm "$box" --yes || true
                 else
