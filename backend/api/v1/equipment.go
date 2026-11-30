@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/middleware"
@@ -506,6 +507,82 @@ func CreateEquipmentType(c *gin.Context) {
 		Category:  equipmentType.Category,
 		CreatedAt: equipmentType.CreatedAt,
 	})
+}
+
+// equipmentTypeWriteAllowed mirrors the admin/engineer rule CreateEquipmentType
+// enforces; the route group also admits supervisor.
+func equipmentTypeWriteAllowed(c *gin.Context) bool {
+	role, _ := middleware.GetUserRole(c)
+	return role == "admin" || role == "engineer"
+}
+
+// UpdateEquipmentType renames an equipment type
+// @Summary Update equipment type
+// @Tags equipment
+// @Router /equipment/types/{id} [put]
+func UpdateEquipmentType(c *gin.Context) {
+	if !equipmentTypeWriteAllowed(c) {
+		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+		return
+	}
+
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, errors.New("invalid equipment type id"))
+		return
+	}
+
+	var req dto.EquipmentTypeRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		response.Error(c, http.StatusBadRequest, err)
+		return
+	}
+
+	equipmentType, err := equipmentTypeService.Update(uint(id), req.Name, req.Category)
+	if err != nil {
+		if errors.Is(err, service.ErrNotFound) {
+			response.Error(c, http.StatusNotFound, err)
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, dto.EquipmentTypeResponse{
+		ID:        equipmentType.ID,
+		Name:      equipmentType.Name,
+		Category:  equipmentType.Category,
+		CreatedAt: equipmentType.CreatedAt,
+	})
+}
+
+// DeleteEquipmentType removes an unused equipment type
+// @Summary Delete equipment type
+// @Tags equipment
+// @Router /equipment/types/{id} [delete]
+func DeleteEquipmentType(c *gin.Context) {
+	if !equipmentTypeWriteAllowed(c) {
+		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+		return
+	}
+
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		response.Error(c, http.StatusBadRequest, errors.New("invalid equipment type id"))
+		return
+	}
+
+	if err := equipmentTypeService.Delete(uint(id)); err != nil {
+		// The service refuses to delete a type that still owns equipment.
+		if strings.Contains(err.Error(), "existing equipment") {
+			response.Error(c, http.StatusConflict, err)
+			return
+		}
+		response.Error(c, http.StatusInternalServerError, err)
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "deleted"})
 }
 
 // =====================================================
