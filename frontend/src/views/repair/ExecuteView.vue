@@ -308,7 +308,10 @@ const formatDateTime = (dateStr?: string) => {
 }
 
 const loadOrder = async () => {
-  const orderId = Number(route.params.orderId)
+  // TasksView navigates with ?orderId=; keep the route param form for callers
+  // that pass it as a path segment.
+  const rawId = route.query.orderId ?? route.params.orderId
+  const orderId = Number(Array.isArray(rawId) ? rawId[0] : rawId)
   loading.value = true
   try {
     const response = await repairOrderApi.getOrder(orderId)

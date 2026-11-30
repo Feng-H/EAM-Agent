@@ -2,6 +2,18 @@
 
 All notable changes to EAM-Agent are documented here.
 
+## [1.2.2] - 2026-11-30
+
+### Fixed
+- Agent knowledge/skill endpoints rejected everyone except `admin` because they checked a non-existent `manager` role; they now accept `supervisor`.
+- H5 repair execution page read `route.params.orderId` while the task page passes `?orderId=`; it now accepts both, so the reporter can open and confirm an order on mobile.
+- Repair order list showed the audit action for `testing` orders; backend rejected the jump with a 500. The button now appears only for `confirmed`.
+- Frontend upload limit raised from 10 MB to 50 MB for PDF manuals.
+- Removed the 42 MB checked-in `backend/ems-api` binary; builds output to `bin/`.
+
+### Docs
+- `KNOWN_ISSUES.md` now separates remaining limitations from fixed items.
+
 ## [1.2.1] - 2026-11-30
 
 ### Added

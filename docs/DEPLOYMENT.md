@@ -142,7 +142,7 @@ curl -i http://127.0.0.1:3000/api/v1/auth/login -X POST \
 - 登录接口单独限流（5 次/分，burst 3）；
 - 通用接口 10 r/s；
 - 静态资源 1 年缓存，`index.html` 不缓存；
-- 请求体上限 **10 MB**（影响 PDF 手册上传）。
+- 请求体上限 **50 MB**（影响 PDF 手册上传）；外层反向代理若限制更小需同步调大。
 
 示例：
 
@@ -303,7 +303,7 @@ docker compose logs --tail=200 postgres
 | 前端 502 | 后端未 healthy：`docker compose logs backend`；多为数据库没起来或密码不符 |
 | 登录 401 且密码正确 | 账号未审批或被停用；或数据库被重置过 |
 | 启动即退出 "JWT secret" | `.env` 未设 `EMS_JWT_SECRET` |
-| 上传 PDF 413 | 前端 Nginx `client_max_body_size 10M`，改为 20M+ 并重启 frontend |
+| 上传 PDF 413 | 前端容器上限 50M；检查外层反向代理的 `client_max_body_size` 是否需要调大 |
 | 二维码打开 404 | 二维码基地址与当前域名不一致，改 `EMS_APP_QR_CODE_BASE_URL` |
 | 飞书校验失败 | 先在系统保存配置，再填飞书回调地址；确认公网可达 |
 | AI 无回复/很空 | 未配置 `EMS_LLM_API_KEY`，或模型名/网关错误 |

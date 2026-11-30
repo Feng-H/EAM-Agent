@@ -315,7 +315,7 @@ Agent 接口使用统一信封：
 | POST | `/knowledge/convert-repair` | 从工单转知识 | 登录 |
 | POST | `/knowledge/manual/upload` | 上传 PDF 手册并分片 | 登录 |
 
-上传限制：前端 Nginx 默认 **10 MB**（`client_max_body_size`），超限返回 413。解析异步进行。
+上传限制：前端 Nginx 默认 **50 MB**（`client_max_body_size`），超限返回 413；外层反向代理如另有更小限制需同步调整。解析异步进行。
 
 ---
 
