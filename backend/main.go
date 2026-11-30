@@ -72,45 +72,7 @@ func runDatabaseMode() {
 
 	// Auto migrate tables (process each model individually so one failure doesn't block others)
 	db := database.GetDB()
-	models := []interface{}{
-		&model.Base{},
-		&model.Factory{},
-		&model.Workshop{},
-		&model.User{},
-		&model.EquipmentType{},
-		&model.Equipment{},
-		&model.InspectionTemplate{},
-		&model.InspectionItem{},
-		&model.InspectionTask{},
-		&model.InspectionRecord{},
-		&model.RepairOrder{},
-		&model.RepairLog{},
-		&model.MaintenancePlan{},
-		&model.MaintenancePlanItem{},
-		&model.MaintenanceTask{},
-		&model.MaintenanceRecord{},
-		&model.SparePart{},
-		&model.SparePartInventory{},
-		&model.SparePartConsumption{},
-		&model.SparePartTransaction{},
-		&model.KnowledgeArticle{},
-		&model.ManualDocument{},
-		&model.ManualChunk{},
-		&model.RepairCostDetail{},
-		&model.EquipmentRuntimeSnapshot{},
-		&model.AgentSession{},
-		&model.AgentArtifact{},
-		&model.AgentEvidenceLink{},
-		&model.AgentUsage{},
-		&model.AgentSkill{},
-		&model.AgentKnowledge{},
-		&model.AgentExperience{},
-		&model.AgentConversation{},
-		&model.AgentMessage{},
-		&model.AgentPushSubscription{},
-		&model.UserAPIKey{},
-	}
-	for _, m := range models {
+	for _, m := range model.AllModels() {
 		if err := db.AutoMigrate(m); err != nil {
 			log.Printf("Warning: AutoMigrate error for %T: %v", m, err)
 		}

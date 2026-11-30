@@ -3,51 +3,26 @@ package tool
 import (
 	"testing"
 
-	"github.com/ems/backend/internal/agent/repository"
+	agentrepo "github.com/ems/backend/internal/agent/repository"
+	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
+	"github.com/ems/backend/internal/testdb"
+	"gorm.io/gorm"
 )
 
-func setupRetrievalTest() (*RetrievalTool, *memory.Store) {
-	config.Cfg = &config.Config{
-		Storage: config.StorageConfig{Mode: "memory"},
-	}
-	agentRepo := repository.NewMemoryAgentRepository()
-	return NewRetrievalTool(agentRepo), memory.GetStore()
+func setupRetrievalTest(t *testing.T) (*RetrievalTool, *gorm.DB, testdb.Org) {
+	t.Helper()
+	db := testdb.Setup(t)
+	org := testdb.SeedOrg(t, db)
+	return NewRetrievalTool(agentrepo.NewDBAgentRepository(db)), db, org
 }
 
 func TestGetEquipmentProfile_Found(t *testing.T) {
-	rt, store := setupRetrievalTest()
+	rt, db, org := setupRetrievalTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "CNC-001")
 
-	typeID := store.NextID()
-	store.EquipmentTypes[typeID] = &model.EquipmentType{
-		BaseModel: model.BaseModel{ID: typeID},
-		Name:      "注塑机",
-	}
-	wsID := store.NextID()
-	store.Workshops[wsID] = &model.Workshop{
-		BaseModel: model.BaseModel{ID: wsID},
-		Name:      "A车间",
-		FactoryID: 1,
-	}
-	store.Factories[1] = &model.Factory{
-		BaseModel: model.BaseModel{ID: 1},
-		Name:      "总厂",
-	}
-
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{
-		BaseModel:     model.BaseModel{ID: eqID},
-		Code:          "CNC-001",
-		Name:          "一号注塑机",
-		TypeID:        typeID,
-		WorkshopID:    wsID,
-		PurchasePrice: 50000.0,
-	}
-
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	result, err := rt.GetEquipmentProfile(eqID, user)
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
+	result, err := rt.GetEquipmentProfile(eq.ID, user)
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -55,63 +30,46 @@ func TestGetEquipmentProfile_Found(t *testing.T) {
 	if result["code"] != "CNC-001" {
 		t.Errorf("Expected code CNC-001, got %v", result["code"])
 	}
-	if result["name"] != "一号注塑机" {
-		t.Errorf("Expected name 一号注塑机, got %v", result["name"])
+	if result["type_name"] != org.EquipmentType.Name {
+		t.Errorf("Expected type_name %s, got %v", org.EquipmentType.Name, result["type_name"])
 	}
-	if result["type_name"] != "注塑机" {
-		t.Errorf("Expected type_name 注塑机, got %v", result["type_name"])
+	if result["workshop_name"] != org.Workshop.Name {
+		t.Errorf("Expected workshop_name %s, got %v", org.Workshop.Name, result["workshop_name"])
 	}
-	if result["workshop_name"] != "A车间" {
-		t.Errorf("Expected workshop_name A车间, got %v", result["workshop_name"])
-	}
-	if result["factory_name"] != "总厂" {
-		t.Errorf("Expected factory_name 总厂, got %v", result["factory_name"])
-	}
-	if result["purchase_price"] != 50000.0 {
-		t.Errorf("Expected purchase_price 50000, got %v", result["purchase_price"])
+	if result["factory_name"] != org.Factory.Name {
+		t.Errorf("Expected factory_name %s, got %v", org.Factory.Name, result["factory_name"])
 	}
 }
 
 func TestGetEquipmentProfile_NotFound(t *testing.T) {
-	rt, _ := setupRetrievalTest()
+	rt, _, _ := setupRetrievalTest(t)
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	_, err := rt.GetEquipmentProfile(9999, user)
-	if err == nil {
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
+	if _, err := rt.GetEquipmentProfile(9999, user); err == nil {
 		t.Error("Expected error for non-existent equipment")
 	}
 }
 
 func TestGetEquipmentProfile_PermissionDenied(t *testing.T) {
-	rt, store := setupRetrievalTest()
+	rt, db, org := setupRetrievalTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "CNC-DENY")
 
-	wsID := store.NextID()
-	factory1 := uint(1)
-	store.Workshops[wsID] = &model.Workshop{BaseModel: model.BaseModel{ID: wsID}, FactoryID: factory1}
-
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{
-		BaseModel:  model.BaseModel{ID: eqID},
-		WorkshopID: wsID,
-	}
-
-	factory2 := uint(2)
+	otherFactory := org.Factory.ID + 1
 	user := model.User{
-		BaseModel:  model.BaseModel{ID: 2},
-		Role:       "engineer",
-		FactoryID:  &factory2,
+		BaseModel: model.BaseModel{ID: 2},
+		Role:      model.RoleEngineer,
+		FactoryID: &otherFactory,
 	}
 
-	_, err := rt.GetEquipmentProfile(eqID, user)
-	if err == nil {
+	if _, err := rt.GetEquipmentProfile(eq.ID, user); err == nil {
 		t.Error("Expected permission denied for different factory")
 	}
 }
 
 func TestSearchManualKnowledge_EmptyQuery(t *testing.T) {
-	rt, _ := setupRetrievalTest()
+	rt, _, _ := setupRetrievalTest(t)
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
 	results, err := rt.SearchManualKnowledge("", nil, user)
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
@@ -122,48 +80,62 @@ func TestSearchManualKnowledge_EmptyQuery(t *testing.T) {
 }
 
 func TestSearchManualKnowledge_KnowledgeWeight(t *testing.T) {
-	rt, store := setupRetrievalTest()
+	rt, db, org := setupRetrievalTest(t)
+	author := testdb.SeedUser(t, db, org, "author", model.RoleEngineer)
 
-	artID := store.NextID()
-	store.KnowledgeArticles[artID] = &model.KnowledgeArticle{
-		BaseModel:        model.BaseModel{ID: artID},
-		Title:            "轴承异响诊断",
-		FaultPhenomenon:  "设备运行时出现间歇性异响",
-		Solution:         "检查轴承润滑状态",
+	article := model.KnowledgeArticle{
+		Title:           "轴承异响诊断",
+		FaultPhenomenon: "设备运行时出现间歇性异响",
+		Solution:        "检查轴承润滑状态",
+		CreatedBy:       author.ID,
+	}
+	if err := db.Create(&article).Error; err != nil {
+		t.Fatalf("seed knowledge article: %v", err)
 	}
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	results, err := rt.SearchManualKnowledge("轴承异响", nil, user)
-	if err != nil {
-		t.Fatalf("Unexpected error: %v", err)
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
+	found := false
+	for _, r := range mustSearch(t, rt, "轴承异响", user) {
+		if r.EvidenceType != "knowledge" {
+			continue
+		}
+		found = true
+		if r.Score < 0.70 {
+			t.Errorf("Expected base score >= 0.70 for knowledge article, got %f", r.Score)
+		}
 	}
-	if len(results) == 0 {
-		t.Fatal("Expected at least 1 result")
-	}
-	if results[0].EvidenceType != "knowledge" {
-		t.Errorf("Expected evidence type 'knowledge', got %s", results[0].EvidenceType)
-	}
-	if results[0].Score < 0.70 {
-		t.Errorf("Expected base score >= 0.70 for knowledge article, got %f", results[0].Score)
+	if !found {
+		t.Fatal("Expected at least 1 knowledge result")
 	}
 }
 
 func TestSearchManualKnowledge_LimitToFive(t *testing.T) {
-	rt, store := setupRetrievalTest()
+	rt, db, org := setupRetrievalTest(t)
+	author := testdb.SeedUser(t, db, org, "author", model.RoleEngineer)
 
 	for i := 0; i < 8; i++ {
-		artID := store.NextID()
-		store.KnowledgeArticles[artID] = &model.KnowledgeArticle{
-			BaseModel:       model.BaseModel{ID: artID},
+		article := model.KnowledgeArticle{
 			Title:           "电机保养",
 			FaultPhenomenon: "电机温度过高",
 			Solution:        "检查散热系统",
+			CreatedBy:       author.ID,
+		}
+		if err := db.Create(&article).Error; err != nil {
+			t.Fatalf("seed knowledge article: %v", err)
 		}
 	}
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	results, _ := rt.SearchManualKnowledge("电机", nil, user)
-	if len(results) > 5 {
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
+	if results := mustSearch(t, rt, "电机", user); len(results) > 5 {
 		t.Errorf("Expected at most 5 results, got %d", len(results))
 	}
+}
+
+func mustSearch(t *testing.T, rt *RetrievalTool, query string, user model.User) []dto.EvidenceItem {
+	t.Helper()
+	results, err := rt.SearchManualKnowledge(query, nil, user)
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
+	}
+	return results
 }

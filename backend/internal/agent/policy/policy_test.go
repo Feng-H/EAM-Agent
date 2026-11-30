@@ -4,34 +4,31 @@ import (
 	"testing"
 
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
+	"github.com/ems/backend/internal/testdb"
+	"gorm.io/gorm"
 )
 
-func setupPolicyTest() {
-	config.Cfg = &config.Config{
-		Storage: config.StorageConfig{Mode: "memory"},
+func setupPolicyTest(t *testing.T) (*gorm.DB, uint) {
+	t.Helper()
+	db := testdb.Setup(t)
+	org := testdb.SeedOrg(t, db)
+	factoryID := org.Factory.ID
+
+	users := []*model.User{
+		{BaseModel: model.BaseModel{ID: 1}, Username: "admin", Role: model.RoleAdmin, FactoryID: &factoryID},
+		{BaseModel: model.BaseModel{ID: 2}, Username: "engineer", Role: model.RoleEngineer, FactoryID: &factoryID},
+		{BaseModel: model.BaseModel{ID: 3}, Username: "operator", Role: model.RoleOperator},
 	}
-	store := memory.GetStore()
-	factoryID := uint(10)
-	store.Users[1] = &model.User{
-		BaseModel:  model.BaseModel{ID: 1},
-		Role:       model.RoleAdmin,
-		FactoryID:  &factoryID,
+	for _, u := range users {
+		if err := db.Create(u).Error; err != nil {
+			t.Fatalf("seed user %s: %v", u.Username, err)
+		}
 	}
-	store.Users[2] = &model.User{
-		BaseModel:  model.BaseModel{ID: 2},
-		Role:       model.RoleEngineer,
-		FactoryID:  &factoryID,
-	}
-	store.Users[3] = &model.User{
-		BaseModel: model.BaseModel{ID: 3},
-		Role:      model.RoleOperator,
-	}
+	return db, factoryID
 }
 
 func TestDeriveAgentContext_DefaultLanguage(t *testing.T) {
-	setupPolicyTest()
+	setupPolicyTest(t)
 	svc := NewPolicyService()
 
 	ctx, err := svc.DeriveAgentContext(1, "admin", "")
@@ -44,7 +41,7 @@ func TestDeriveAgentContext_DefaultLanguage(t *testing.T) {
 }
 
 func TestDeriveAgentContext_CustomLanguage(t *testing.T) {
-	setupPolicyTest()
+	setupPolicyTest(t)
 	svc := NewPolicyService()
 
 	ctx, err := svc.DeriveAgentContext(1, "admin", "en-US")
@@ -57,20 +54,20 @@ func TestDeriveAgentContext_CustomLanguage(t *testing.T) {
 }
 
 func TestDeriveAgentContext_FactoryID(t *testing.T) {
-	setupPolicyTest()
+	_, factoryID := setupPolicyTest(t)
 	svc := NewPolicyService()
 
 	ctx, err := svc.DeriveAgentContext(2, "engineer", "")
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
-	if ctx.FactoryID == nil || *ctx.FactoryID != 10 {
-		t.Errorf("Expected FactoryID 10, got %v", ctx.FactoryID)
+	if ctx.FactoryID == nil || *ctx.FactoryID != factoryID {
+		t.Errorf("Expected FactoryID %d, got %v", factoryID, ctx.FactoryID)
 	}
 }
 
 func TestDeriveAgentContext_UserNotFound(t *testing.T) {
-	setupPolicyTest()
+	setupPolicyTest(t)
 	svc := NewPolicyService()
 
 	_, err := svc.DeriveAgentContext(999, "admin", "")
