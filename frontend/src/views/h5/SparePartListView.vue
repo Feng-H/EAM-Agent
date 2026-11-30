@@ -219,7 +219,9 @@ const loadStats = async () => {
   try {
     const res = await getSparePartStatistics()
     stats.value = res.data
-  } catch (err) {}
+  } catch {
+    // request.ts already surfaced the failure (fail toast on /h5)
+  }
 }
 
 const loadParts = async () => {
@@ -279,7 +281,9 @@ const loadFactories = async () => {
   try {
     const res = await equipmentApi.getFactories()
     factories.value = res.data
-  } catch (err) {}
+  } catch {
+    // request.ts already surfaced the failure (fail toast on /h5)
+  }
 }
 
 const onLoad = () => {
