@@ -10,30 +10,12 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"github.com/ems/backend/internal/mcpdispatch"
 )
 
-// JSON-RPC 2.0 structures
-type JSONRPCRequest struct {
-	JSONRPC string          `json:"jsonrpc"`
-	ID      interface{}     `json:"id,omitempty"`
-	Method  string          `json:"method"`
-	Params  json.RawMessage `json:"params,omitempty"`
-}
-
-type JSONRPCResponse struct {
-	JSONRPC string      `json:"jsonrpc"`
-	ID      interface{} `json:"id,omitempty"`
-	Result  interface{} `json:"result,omitempty"`
-	Error   *RPCError   `json:"error,omitempty"`
-}
-
-type RPCError struct {
-	Code    int         `json:"code"`
-	Message string      `json:"message"`
-	Data    interface{} `json:"data,omitempty"`
-}
-
-// MCP Protocol structures
+// EAM backend DTOs keep their own wire shape (input_schema snake_case from the
+// EAM API, converted to MCP inputSchema on the way out).
 type MCPTool struct {
 	Name        string      `json:"name"`
 	Description string      `json:"description"`
@@ -94,19 +76,27 @@ func main() {
 		Timeout: 30 * time.Second,
 	}
 
+	backend := &eamBackend{cfg: cfg, client: client}
+	info := mcpdispatch.ServerInfo{Name: "eam-agent-mcp", Version: "1.0.0"}
+
 	for scanner.Scan() {
 		line := strings.TrimSpace(scanner.Text())
 		if line == "" {
 			continue
 		}
 
-		var req JSONRPCRequest
+		var req mcpdispatch.Request
 		if err := json.Unmarshal([]byte(line), &req); err != nil {
-			sendError(nil, -32700, "Parse error: "+err.Error())
+			res, _ := mcpdispatch.Response{ID: json.RawMessage("null"), Err: &mcpdispatch.Error{Code: -32700, Message: "Parse error: " + err.Error()}}.Marshal()
+			send(res)
 			continue
 		}
 
-		handleRequest(&req, cfg, client)
+		out, err := mcpdispatch.Dispatch(&req, backend, info)
+		if err != nil || out == nil {
+			continue // notification or no response needed
+		}
+		send(out)
 	}
 
 	if err := scanner.Err(); err != nil {
@@ -114,67 +104,6 @@ func main() {
 	}
 }
 
-func handleRequest(req *JSONRPCRequest, cfg Config, client *http.Client) {
-	// Notifications don't need a response
-	if req.ID == nil && strings.HasPrefix(req.Method, "notifications/") {
-		return
-	}
-
-	switch req.Method {
-	case "initialize":
-		result := map[string]interface{}{
-			"protocolVersion": "2024-11-05",
-			"capabilities": map[string]interface{}{
-				"tools": map[string]interface{}{},
-			},
-			"serverInfo": map[string]interface{}{
-				"name":    "eam-agent-mcp",
-				"version": "1.0.0",
-			},
-		}
-		sendResult(req.ID, result)
-
-	case "ping":
-		sendResult(req.ID, map[string]interface{}{})
-
-	case "tools/list":
-		tools, err := fetchEAMTools(cfg, client)
-		if err != nil {
-			sendError(req.ID, -32603, fmt.Sprintf("Failed to fetch tools from EAM: %v", err))
-			return
-		}
-		sendResult(req.ID, map[string]interface{}{
-			"tools": tools,
-		})
-
-	case "tools/call":
-		var callParams struct {
-			Name      string                 `json:"name"`
-			Arguments map[string]interface{} `json:"arguments"`
-		}
-		if err := json.Unmarshal(req.Params, &callParams); err != nil {
-			sendError(req.ID, -32602, "Invalid params: "+err.Error())
-			return
-		}
-
-		res, err := callEAMTool(cfg, client, callParams.Name, callParams.Arguments)
-		if err != nil {
-			sendResult(req.ID, MCPCallToolResult{
-				Content: []MCPContentItem{
-					{Type: "text", Text: "Error executing tool: " + err.Error()},
-				},
-				IsError: true,
-			})
-			return
-		}
-		sendResult(req.ID, res)
-
-	default:
-		if req.ID != nil {
-			sendError(req.ID, -32601, fmt.Sprintf("Method '%s' not found", req.Method))
-		}
-	}
-}
 
 func fetchEAMTools(cfg Config, client *http.Client) ([]MCPTool, error) {
 	if cfg.Token == "" {
@@ -290,26 +219,7 @@ func callEAMTool(cfg Config, client *http.Client, name string, args map[string]i
 	}, nil
 }
 
-func sendResult(id interface{}, result interface{}) {
-	resp := JSONRPCResponse{
-		JSONRPC: "2.0",
-		ID:      id,
-		Result:  result,
-	}
-	send(resp)
-}
 
-func sendError(id interface{}, code int, message string) {
-	resp := JSONRPCResponse{
-		JSONRPC: "2.0",
-		ID:      id,
-		Error: &RPCError{
-			Code:    code,
-			Message: message,
-		},
-	}
-	send(resp)
-}
 
 func send(v interface{}) {
 	b, err := json.Marshal(v)
@@ -319,4 +229,26 @@ func send(v interface{}) {
 	}
 	os.Stdout.Write(b)
 	os.Stdout.Write([]byte("\n"))
+}
+
+// eamBackend adapts the EAM HTTP API to the mcpdispatch.Backend interface.
+type eamBackend struct {
+	cfg    Config
+	client *http.Client
+}
+
+func (b *eamBackend) ListTools() (interface{}, error) {
+	return fetchEAMTools(b.cfg, b.client)
+}
+
+func (b *eamBackend) CallTool(name string, args map[string]interface{}) (mcpdispatch.ToolCallResult, error) {
+	res, err := callEAMTool(b.cfg, b.client, name, args)
+	if err != nil {
+		return mcpdispatch.ToolCallResult{}, err
+	}
+	items := make([]mcpdispatch.ContentItem, len(res.Content))
+	for i, c := range res.Content {
+		items[i] = mcpdispatch.ContentItem{Type: c.Type, Text: c.Text}
+	}
+	return mcpdispatch.ToolCallResult{Content: items, IsError: res.IsError}, nil
 }
