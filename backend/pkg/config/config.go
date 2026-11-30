@@ -133,6 +133,14 @@ func Validate() error {
 		return fmt.Errorf("config not loaded")
 	}
 
+	// Storage mode: "memory" was removed (T01). Refuse to start so a stale
+	// EMS_STORAGE_MODE cannot silently lock the server: it would boot
+	// "healthy" (DB, seeds, /health 200) while login and every service-layer
+	// memory branch read an empty store and reject all users.
+	if Cfg.Storage.Mode == "memory" {
+		return fmt.Errorf(`storage mode "memory" was removed in T01; set EMS_STORAGE_MODE=database (single-storage-mode convergence)`)
+	}
+
 	// JWT secret validation
 	if Cfg.JWT.Secret == jwtPlaceholder || Cfg.JWT.Secret == "" {
 		if Cfg.Server.Mode == "release" {
