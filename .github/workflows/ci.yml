@@ -28,11 +28,25 @@ jobs:
 
       - name: Quota Guard (Clean Stale CI Sandboxes)
         run: |
-          STALE_BOXES=$(instabox ls --json 2>/dev/null | jq -r '.[].name // empty' | grep '^eam-ci-' || true)
-          for box in $STALE_BOXES; do
-            echo "Reclaiming stale CI sandbox: $box"
-            instabox rm "$box" --yes || true
-          done
+          # Only reclaim boxes older than the grace window. A concurrent run
+          # (another PR, or a push to main) owns a box whose name also starts
+          # with eam-ci-, and the first version of this step deleted it mid-job,
+          # failing that run with "machine not found".
+          GRACE_MINUTES=60
+          NOW=$(date -u +%s)
+          instabox ls --json 2>/dev/null \
+            | jq -r '.[] | select(.name // "" | startswith("eam-ci-")) | "\(.name)\t\(.createdAt)"' \
+            | while IFS=$'\t' read -r box created; do
+                [ -n "$box" ] || continue
+                created_ts=$(date -u -d "$created" +%s 2>/dev/null || echo "$NOW")
+                age_minutes=$(( (NOW - created_ts) / 60 ))
+                if [ "$age_minutes" -ge "$GRACE_MINUTES" ]; then
+                  echo "Reclaiming stale CI sandbox: $box (${age_minutes}m old)"
+                  instabox rm "$box" --yes || true
+                else
+                  echo "Keeping $box (${age_minutes}m old, within grace window)"
+                fi
+              done
 
       - name: Launch Sandbox (with Quota Contention Retry)
         run: |
