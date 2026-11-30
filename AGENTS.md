@@ -1,4 +1,4 @@
-# AGENTS.md & CLAUDE.md
+# AGENTS.md
 
 This file provides mandatory guidance and engineering discipline for AI agents (Hermes, Claude Code, Codex, Cursor) working with code in this repository.
 
