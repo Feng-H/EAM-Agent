@@ -31,12 +31,27 @@ Before reporting completion or opening a PR, the agent MUST run and provide the 
 
 The local VPS is resource-constrained (2 vCPU / 3.6 GB RAM; port 8080 is occupied by Nextcloud). **Do NOT install Go or run Docker for this project locally.** All builds, tests, runs and demos happen in the Insta box cloud sandbox:
 
-- CLI: `instabox` (`~/.local/bin/instabox`), sandbox: `eam-box` (agent-browser template, ships Go 1.27 + Node 22)
-- Push code (tracked files only): `instabox push eam-box /home/ubuntu/eam-agent eam-agent`
-- Backend gate: `instabox exec --background eam-box --cwd /data/home/eam-agent/backend -- 'go build ./... && go test ./...'` then `instabox jobs wait eam-box <job>` / `instabox jobs logs eam-box <job>`
+- CLI: `instabox` (`~/.local/bin/instabox`), sandbox: `eam-dev` (agent-browser template, ships Go 1.27 + Node 22 + Docker)
+- Push code (tracked files only): `instabox push eam-dev /home/ubuntu/eam-agent eam-agent`
+- Backend gate: `instabox exec --background eam-dev --cwd /data/home/eam-agent/backend -- 'go build ./... && go test ./...'` then `instabox jobs wait eam-dev <job>` / `instabox jobs logs eam-dev <job>`
+- Tests need PostgreSQL inside the box: `docker run -d --name ems-test-pg -p 5432:5432 -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 -e POSTGRES_DB=ems_test postgres:15-alpine`, then `EMS_TEST_DATABASE_DSN='host=127.0.0.1 port=5432 user=ems password=ems123 dbname=ems_test sslmode=disable'`
 - Frontend gate: same, in `frontend/`: `npm install && npm run build && npx vue-tsc --noEmit` (no `type-check` script exists; vue-tsc is the equivalent)
-- Public URLs: `instabox port publish eam-box 4173` (frontend `npm run preview -- --host 0.0.0.0 --port 4173`, proxies /api to backend) and `instabox port publish eam-box 8080` (backend; requires PostgreSQL — see `docker compose up -d postgres redis`; login admin/admin123)
-- Free tier: auto-suspends after 30 min idle (`instabox wake eam-box`), max 480 min per run
+- **No public demo is running right now.** It was taken down on 2026-11-30: the
+  box was serving a build from before the storage-mode refactor, so what it
+  showed no longer matched the code. Rebuild it after the refactor lands, from
+  the merged commit only:
+  ```bash
+  instabox create --name eam-demo            # never reuse a stale box
+  instabox push eam-demo /home/ubuntu/eam-agent eam-app
+  instabox exec --background eam-demo -- 'cd /data/home/eam-app && cp .env.example .env \
+    && sed -i "s/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=<pass>/" .env \
+    && echo EMS_JWT_SECRET=<secret> >> .env && docker compose up -d --build'
+  instabox port publish eam-demo 3000 --name demo   # nginx serves SPA + proxies /api
+  ```
+  Accounts: `demo_supervisor` (supervisor on the demo factory — the public one),
+  `admin` (global), `operator_*` / `maint_*` / `eng_*` (factory-scoped). All seeded
+  with `admin123`. Change the global `admin` password before any real user exists.
+- Free tier: auto-suspends after 30 min idle (`instabox wake eam-dev`), max 480 min per run
 
 This section overrides local-run instructions elsewhere in this file (`start-dev.sh`, `go run`, `docker-compose`) — those remain as reference for other machines only.
 
@@ -116,7 +131,7 @@ main.go (routing, dual-mode setup)
   +-- internal/agent/         AI Agent subsystem (self-contained domain module)
   |     controller/           Agent HTTP handlers
   |     service/agent.go      Core orchestration (chat, skills, learning)
-  |     repository/           Agent data access (DB + memory modes)
+  |     repository/           Agent data access (IAgentRepository)
   |     analyzer/             Domain analyzers (predictive, repair audit, maintenance)
   |     tool/                 Agent tools (retrieval, repair data, maintenance data)
   |     policy/policy.go      Authorization/scoping per factory
@@ -130,21 +145,20 @@ main.go (routing, dual-mode setup)
         jwt/                  JWT token generation/parsing
         llm/                  OpenAI-compatible LLM HTTP client
         lark/                 Lark/Feishu API client
-        memory/               In-memory data store (full map-based mock)
         qrcode/               QR code generation
         trace/                Trace ID generator
 ```
 
-### Dual Storage Mode
+### Single Storage Mode
 
-The backend supports two runtime modes via `config.yaml` `storage.mode`:
+PostgreSQL only. There is no in-memory mode: `pkg/memory`, the parallel memory
+route tree and the 33 `Storage.Mode` branches were deleted (T01/T03), so one
+code path runs everywhere — dev, CI and production.
 
-| Mode | Description | Use Case |
-|------|-------------|----------|
-| `memory` | All data in-memory maps, no DB needed. Seeds mock data. | Local development, demos |
-| `database` | Full PostgreSQL + Redis with GORM AutoMigrate. | Production, staging |
-
-Both modes share the same API routes and handlers. Each service layer checks the mode to branch between `memory.Store` and GORM queries.
+- Startup: connect → GORM AutoMigrate (`model.AllModels()`) → seed → serve.
+- `EMS_STORAGE_MODE` is no longer read; a non-`database` value logs a warning
+  and is ignored rather than silently changing behaviour.
+- Tests use the same path against a real database (`internal/testdb`).
 
 ### Frontend Architecture
 
@@ -434,7 +448,7 @@ Key variables (set in `.env`, all prefixed with `EMS_`):
 - Follow the three-tier organization model (Base -> Factory -> Workshop)
 - QR code scanning is a critical mechanism for on-site equipment identification
 - Mobile-first experience for on-site workers (separate H5 views with Vant)
-- Dual storage mode allows full development without external dependencies
+- One storage path in dev, CI and production, so a green test means the shipped path works
 - The Agent subsystem is self-contained with its own controller/service/repository layers
 - Factory-level data isolation is enforced by the Agent policy service
 - All agent conclusions should be backed by traceable evidence from database records
@@ -467,7 +481,7 @@ When writing raw SQL queries in repository layer, always use the GORM-generated 
 ## Testing Guidelines
 
 - All new Go packages with business logic must include `_test.go` files covering core functions
-- **Tests run against real PostgreSQL** (the memory storage mode was removed in T01/T03). A test that never touches the database is not exercising the path production uses. One legacy suite (`internal/agent/repository/memory_agent_test.go`) still seeds an in-memory store; it is deleted with `pkg/memory` in T03.
+- **Tests run against real PostgreSQL** (the memory storage mode was removed in T01/T03). A test that never touches the database is not exercising the path production uses.
 - Test pattern: `db := testdb.Setup(t)` (in `internal/testdb`) then seed with `testdb.SeedOrg` / `SeedEquipment` / `SeedUser`. `Setup` migrates every model into a per-process schema, wires `repository.DB` and `config.Cfg`, and truncates before/after each test.
 - Each test binary gets its own PostgreSQL schema, so `go test ./...` may run packages in parallel without tests stepping on each other's rows.
 - Local prerequisite (tests **fail**, never skip, when the database is unreachable):
