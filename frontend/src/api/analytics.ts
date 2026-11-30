@@ -69,11 +69,13 @@ export interface EquipmentRanking {
 // API Functions
 // =====================================================
 
-export const getDashboardOverview = (params?: { factory_id?: number }) => {
+export const getDashboardOverview = (params?: { factory_id?: number
+  factory_ids?: string }) => {
   return request.get<DashboardOverview>('/analytics/dashboard', { params })
 }
 
-export const getMTTRMTBF = (params?: { factory_id?: number }) => {
+export const getMTTRMTBF = (params?: { factory_id?: number
+  factory_ids?: string }) => {
   return request.get<MTTRMTBF>('/analytics/mttr-mtbf', { params })
 }
 
@@ -81,6 +83,7 @@ export const getTrendData = (params: {
   start_date?: string
   end_date?: string
   factory_id?: number
+  factory_ids?: string
 }) => {
   return request.get<TrendData[]>('/analytics/trends', { params })
 }
@@ -93,14 +96,17 @@ export const getTopFailureEquipment = (params?: { limit?: number }) => {
   return request.get<TopFailureEquipment[]>('/analytics/top-failures', { params })
 }
 
-export const getMTBFRanking = (params?: { limit?: number; factory_id?: number }) => {
+export const getMTBFRanking = (params?: { limit?: number; factory_id?: number
+  factory_ids?: string }) => {
   return request.get<EquipmentRanking[]>('/analytics/rankings/mtbf', { params })
 }
 
-export const getDowntimeRanking = (params?: { limit?: number; factory_id?: number }) => {
+export const getDowntimeRanking = (params?: { limit?: number; factory_id?: number
+  factory_ids?: string }) => {
   return request.get<EquipmentRanking[]>('/analytics/rankings/downtime', { params })
 }
 
-export const getPerformanceRanking = (params?: { limit?: number; factory_id?: number }) => {
+export const getPerformanceRanking = (params?: { limit?: number; factory_id?: number
+  factory_ids?: string }) => {
   return request.get<EquipmentRanking[]>('/analytics/rankings/performance', { params })
 }

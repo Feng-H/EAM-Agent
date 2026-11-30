@@ -16,27 +16,27 @@ func NewAnalyticsService() *AnalyticsService {
 }
 
 // GetDashboardOverview returns the dashboard overview data
-func (s *AnalyticsService) GetDashboardOverview(factoryID *uint) (*DashboardOverview, error) {
+func (s *AnalyticsService) GetDashboardOverview(scope repository.FactoryScope) (*DashboardOverview, error) {
 	// Get equipment stats
-	equipmentStats, err := s.analyticsRepo.GetEquipmentStats(factoryID)
+	equipmentStats, err := s.analyticsRepo.GetEquipmentStats(scope)
 	if err != nil {
 		return nil, err
 	}
 
 	// Get MTTR/MTBF
-	mttrMtbf, err := s.analyticsRepo.GetMTTRMTBF(factoryID)
+	mttrMtbf, err := s.analyticsRepo.GetMTTRMTBF(scope)
 	if err != nil {
 		return nil, err
 	}
 
 	// Get completion rates
-	completionRates, err := s.analyticsRepo.GetCompletionRates(factoryID)
+	completionRates, err := s.analyticsRepo.GetCompletionRates(scope)
 	if err != nil {
 		return nil, err
 	}
 
 	// Get pending tasks
-	pendingTasks, err := s.analyticsRepo.GetPendingTasks(factoryID)
+	pendingTasks, err := s.analyticsRepo.GetPendingTasks(scope)
 	if err != nil {
 		return nil, err
 	}
@@ -85,8 +85,8 @@ func (s *AnalyticsService) GetDashboardOverview(factoryID *uint) (*DashboardOver
 }
 
 // GetMTTRMTBF returns MTTR and MTBF data
-func (s *AnalyticsService) GetMTTRMTBF(factoryID *uint) (*MTTRMTBF, error) {
-	stats, err := s.analyticsRepo.GetMTTRMTBF(factoryID)
+func (s *AnalyticsService) GetMTTRMTBF(scope repository.FactoryScope) (*MTTRMTBF, error) {
+	stats, err := s.analyticsRepo.GetMTTRMTBF(scope)
 	if err != nil {
 		return nil, err
 	}
@@ -99,8 +99,8 @@ func (s *AnalyticsService) GetMTTRMTBF(factoryID *uint) (*MTTRMTBF, error) {
 }
 
 // GetTrendData returns trend data for the specified date range
-func (s *AnalyticsService) GetTrendData(startDate, endDate string, factoryID *uint) ([]TrendData, error) {
-	results, err := s.analyticsRepo.GetTrendData(startDate, endDate, factoryID)
+func (s *AnalyticsService) GetTrendData(startDate, endDate string, scope repository.FactoryScope) ([]TrendData, error) {
+	results, err := s.analyticsRepo.GetTrendData(startDate, endDate, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -120,8 +120,8 @@ func (s *AnalyticsService) GetTrendData(startDate, endDate string, factoryID *ui
 }
 
 // GetMTBFRanking returns equipment ranking by MTBF
-func (s *AnalyticsService) GetMTBFRanking(limit int, factoryID *uint) ([]EquipmentRanking, error) {
-	results, err := s.analyticsRepo.GetMTBFRanking(limit, factoryID)
+func (s *AnalyticsService) GetMTBFRanking(limit int, scope repository.FactoryScope) ([]EquipmentRanking, error) {
+	results, err := s.analyticsRepo.GetMTBFRanking(limit, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -140,8 +140,8 @@ func (s *AnalyticsService) GetMTBFRanking(limit int, factoryID *uint) ([]Equipme
 }
 
 // GetDowntimeRanking returns equipment ranking by total downtime
-func (s *AnalyticsService) GetDowntimeRanking(limit int, factoryID *uint) ([]EquipmentRanking, error) {
-	results, err := s.analyticsRepo.GetDowntimeRanking(limit, factoryID)
+func (s *AnalyticsService) GetDowntimeRanking(limit int, scope repository.FactoryScope) ([]EquipmentRanking, error) {
+	results, err := s.analyticsRepo.GetDowntimeRanking(limit, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -160,8 +160,8 @@ func (s *AnalyticsService) GetDowntimeRanking(limit int, factoryID *uint) ([]Equ
 }
 
 // GetPerformanceRanking returns equipment ranking by performance (availability)
-func (s *AnalyticsService) GetPerformanceRanking(limit int, factoryID *uint) ([]EquipmentRanking, error) {
-	results, err := s.analyticsRepo.GetEquipmentPerformanceRanking(limit, factoryID)
+func (s *AnalyticsService) GetPerformanceRanking(limit int, scope repository.FactoryScope) ([]EquipmentRanking, error) {
+	results, err := s.analyticsRepo.GetEquipmentPerformanceRanking(limit, scope)
 	if err != nil {
 		return nil, err
 	}

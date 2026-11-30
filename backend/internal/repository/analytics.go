@@ -2,6 +2,7 @@ package repository
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/ems/backend/internal/model"
@@ -18,12 +19,16 @@ func NewAnalyticsRepository() *AnalyticsRepository {
 }
 
 // GetEquipmentStats returns equipment status statistics
-func (r *AnalyticsRepository) GetEquipmentStats(factoryID *uint) (map[string]int64, error) {
+func (r *AnalyticsRepository) GetEquipmentStats(scope FactoryScope) (map[string]int64, error) {
 	stats := make(map[string]int64)
 
 	query := r.db.Model(&model.Equipment{})
-	if factoryID != nil {
-		query = query.Joins("INNER JOIN workshops w ON equipment.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+	if !scope.IsUnrestricted() {
+		clause, args := scope.Clause("w.factory_id")
+		query = query.Joins("INNER JOIN workshops w ON equipment.workshop_id = w.id")
+		if clause != "" {
+			query = query.Where(strings.TrimPrefix(clause, " AND "), args...)
+		}
 	}
 
 	var total, running, stopped, maintenance, scrapped int64
@@ -43,7 +48,7 @@ func (r *AnalyticsRepository) GetEquipmentStats(factoryID *uint) (map[string]int
 }
 
 // GetMTTRMTBF calculates MTTR and MTBF
-func (r *AnalyticsRepository) GetMTTRMTBF(factoryID *uint) (map[string]float64, error) {
+func (r *AnalyticsRepository) GetMTTRMTBF(scope FactoryScope) (map[string]float64, error) {
 	stats := make(map[string]float64)
 
 	// MTTR: Mean Time To Repair = Total repair time / Number of completed repairs
@@ -62,9 +67,9 @@ func (r *AnalyticsRepository) GetMTTRMTBF(factoryID *uint) (map[string]float64, 
 		WHERE ro.status = 'closed' AND ro.completed_at IS NOT NULL
 	`
 	args := []interface{}{}
-	if factoryID != nil {
-		query += " AND w.factory_id = ?"
-		args = append(args, *factoryID)
+	if clause, scopeArgs := scope.Clause("w.factory_id"); clause != "" {
+		query += clause
+		args = append(args, scopeArgs...)
 	}
 
 	r.db.Raw(query, args...).Scan(&repairTime)
@@ -89,8 +94,9 @@ func (r *AnalyticsRepository) GetMTTRMTBF(factoryID *uint) (map[string]float64, 
 		INNER JOIN workshops w ON e.workshop_id = w.id
 		WHERE ro.status = 'closed' AND ro.created_at > NOW() - INTERVAL '1 year'
 	`
-	if factoryID != nil {
-		mtbfQuery += " AND w.factory_id = ?"
+	if clause, scopeArgs := scope.Clause("w.factory_id"); clause != "" {
+		mtbfQuery += clause
+		args = append([]interface{}{}, scopeArgs...)
 	}
 
 	r.db.Raw(mtbfQuery, args...).Scan(&mtbfData)
@@ -114,7 +120,7 @@ func (r *AnalyticsRepository) GetMTTRMTBF(factoryID *uint) (map[string]float64, 
 }
 
 // GetMTBFRanking returns equipment ranking by MTBF
-func (r *AnalyticsRepository) GetMTBFRanking(limit int, factoryID *uint) ([]map[string]interface{}, error) {
+func (r *AnalyticsRepository) GetMTBFRanking(limit int, scope FactoryScope) ([]map[string]interface{}, error) {
 	var results []map[string]interface{}
 
 	query := `
@@ -129,9 +135,9 @@ func (r *AnalyticsRepository) GetMTBFRanking(limit int, factoryID *uint) ([]map[
 		WHERE 1=1
 	`
 	args := []interface{}{}
-	if factoryID != nil {
-		query += " AND w.factory_id = ?"
-		args = append(args, *factoryID)
+	if clause, scopeArgs := scope.Clause("w.factory_id"); clause != "" {
+		query += clause
+		args = append(args, scopeArgs...)
 	}
 	query += ` GROUP BY e.id, e.code, e.name ORDER BY mtbf DESC LIMIT ?`
 	args = append(args, limit)
@@ -141,7 +147,7 @@ func (r *AnalyticsRepository) GetMTBFRanking(limit int, factoryID *uint) ([]map[
 }
 
 // GetDowntimeRanking returns equipment ranking by total downtime
-func (r *AnalyticsRepository) GetDowntimeRanking(limit int, factoryID *uint) ([]map[string]interface{}, error) {
+func (r *AnalyticsRepository) GetDowntimeRanking(limit int, scope FactoryScope) ([]map[string]interface{}, error) {
 	var results []map[string]interface{}
 
 	query := `
@@ -156,9 +162,9 @@ func (r *AnalyticsRepository) GetDowntimeRanking(limit int, factoryID *uint) ([]
 		WHERE 1=1
 	`
 	args := []interface{}{}
-	if factoryID != nil {
-		query += " AND w.factory_id = ?"
-		args = append(args, *factoryID)
+	if clause, scopeArgs := scope.Clause("w.factory_id"); clause != "" {
+		query += clause
+		args = append(args, scopeArgs...)
 	}
 	query += ` GROUP BY e.id, e.code, e.name ORDER BY total_downtime DESC LIMIT ?`
 	args = append(args, limit)
@@ -168,14 +174,18 @@ func (r *AnalyticsRepository) GetDowntimeRanking(limit int, factoryID *uint) ([]
 }
 
 // GetCompletionRates returns completion rates for different task types
-func (r *AnalyticsRepository) GetCompletionRates(factoryID *uint) (map[string]int64, error) {
+func (r *AnalyticsRepository) GetCompletionRates(scope FactoryScope) (map[string]int64, error) {
 	stats := make(map[string]int64)
 
 	// Inspection completion rate
 	insQuery := r.db.Model(&model.InspectionTask{})
-	if factoryID != nil {
+	if !scope.IsUnrestricted() {
+		clause, args := scope.Column("w.factory_id")
 		insQuery = insQuery.Joins("INNER JOIN equipment e ON inspection_tasks.equipment_id = e.id").
-			Joins("INNER JOIN workshops w ON e.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+			Joins("INNER JOIN workshops w ON e.workshop_id = w.id")
+		if clause != "" {
+			insQuery = insQuery.Where(clause, args...)
+		}
 	}
 	var inspectionTotal, inspectionCompleted int64
 	insQuery.Count(&inspectionTotal)
@@ -185,9 +195,13 @@ func (r *AnalyticsRepository) GetCompletionRates(factoryID *uint) (map[string]in
 
 	// Maintenance completion rate
 	maintQuery := r.db.Model(&model.MaintenanceTask{})
-	if factoryID != nil {
+	if !scope.IsUnrestricted() {
+		clause, args := scope.Column("w.factory_id")
 		maintQuery = maintQuery.Joins("INNER JOIN equipment e ON maintenance_tasks.equipment_id = e.id").
-			Joins("INNER JOIN workshops w ON e.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+			Joins("INNER JOIN workshops w ON e.workshop_id = w.id")
+		if clause != "" {
+			maintQuery = maintQuery.Where(clause, args...)
+		}
 	}
 	var maintenanceTotal, maintenanceCompleted int64
 	maintQuery.Count(&maintenanceTotal)
@@ -197,9 +211,13 @@ func (r *AnalyticsRepository) GetCompletionRates(factoryID *uint) (map[string]in
 
 	// Repair completion rate
 	repQuery := r.db.Model(&model.RepairOrder{})
-	if factoryID != nil {
+	if !scope.IsUnrestricted() {
+		clause, args := scope.Column("w.factory_id")
 		repQuery = repQuery.Joins("INNER JOIN equipment e ON repair_orders.equipment_id = e.id").
-			Joins("INNER JOIN workshops w ON e.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+			Joins("INNER JOIN workshops w ON e.workshop_id = w.id")
+		if clause != "" {
+			repQuery = repQuery.Where(clause, args...)
+		}
 	}
 	var repairTotal, repairCompleted int64
 	repQuery.Count(&repairTotal)
@@ -211,7 +229,7 @@ func (r *AnalyticsRepository) GetCompletionRates(factoryID *uint) (map[string]in
 }
 
 // GetPendingTasks returns count of pending tasks
-func (r *AnalyticsRepository) GetPendingTasks(factoryID *uint) (map[string]int64, error) {
+func (r *AnalyticsRepository) GetPendingTasks(scope FactoryScope) (map[string]int64, error) {
 	stats := make(map[string]int64)
 
 	today := time.Now().Format("2006-01-02")
@@ -221,13 +239,19 @@ func (r *AnalyticsRepository) GetPendingTasks(factoryID *uint) (map[string]int64
 	maintQuery := r.db.Model(&model.MaintenanceTask{})
 	repQuery := r.db.Model(&model.RepairOrder{})
 
-	if factoryID != nil {
+	if !scope.IsUnrestricted() {
+		clause, args := scope.Column("w.factory_id")
 		insQuery = insQuery.Joins("INNER JOIN equipment e ON inspection_tasks.equipment_id = e.id").
-			Joins("INNER JOIN workshops w ON e.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+			Joins("INNER JOIN workshops w ON e.workshop_id = w.id")
 		maintQuery = maintQuery.Joins("INNER JOIN equipment e ON maintenance_tasks.equipment_id = e.id").
-			Joins("INNER JOIN workshops w ON e.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+			Joins("INNER JOIN workshops w ON e.workshop_id = w.id")
 		repQuery = repQuery.Joins("INNER JOIN equipment e ON repair_orders.equipment_id = e.id").
-			Joins("INNER JOIN workshops w ON e.workshop_id = w.id").Where("w.factory_id = ?", *factoryID)
+			Joins("INNER JOIN workshops w ON e.workshop_id = w.id")
+		if clause != "" {
+			insQuery = insQuery.Where(clause, args...)
+			maintQuery = maintQuery.Where(clause, args...)
+			repQuery = repQuery.Where(clause, args...)
+		}
 	}
 
 	var pendingInspections, pendingMaintenances, pendingRepairs int64
@@ -249,7 +273,7 @@ func (r *AnalyticsRepository) GetPendingTasks(factoryID *uint) (map[string]int64
 }
 
 // GetTrendData returns daily trend data
-func (r *AnalyticsRepository) GetTrendData(startDate, endDate string, factoryID *uint) ([]map[string]interface{}, error) {
+func (r *AnalyticsRepository) GetTrendData(startDate, endDate string, scope FactoryScope) ([]map[string]interface{}, error) {
 	var results []map[string]interface{}
 
 	query := `
@@ -295,29 +319,18 @@ func (r *AnalyticsRepository) GetTrendData(startDate, endDate string, factoryID 
 		ORDER BY d.date
 	`
 
-	factoryFilter := ""
-	args := []interface{}{startDate, endDate, startDate, endDate, startDate, endDate, startDate, endDate}
-	if factoryID != nil {
-		factoryFilter = " AND w.factory_id = ?"
-		// We need to insert the factoryID for each subquery
-		// Since we have 3 subqueries with 2 date placeholders each, we need to be careful with the order.
-		// Subquery i: DATE(it.completed_at) >= ? AND < ? AND w.factory_id = ?
-		// Subquery m: DATE(mt.completed_at) >= ? AND < ? AND w.factory_id = ?
-		// Subquery rep: DATE(ro.completed_at) >= ? AND < ? AND w.factory_id = ?
-		
-		// Wait, the query string construction with %s is better.
-		query = fmt.Sprintf(query, factoryFilter, factoryFilter, factoryFilter)
-		
-		// New args list:
-		args = []interface{}{
-			startDate, endDate, // generate_series
-			startDate, endDate, *factoryID, // i
-			startDate, endDate, *factoryID, // m
-			startDate, endDate, *factoryID, // rep
-		}
-	} else {
-		query = fmt.Sprintf(query, "", "", "")
-	}
+	// Each of the three subqueries takes the same filter; args are ordered to
+	// match the placeholders: series dates, then (dates..., scope ids...) per
+	// subquery.
+	factoryFilter, scopeArgs := scope.Clause("w.factory_id")
+	args := []interface{}{startDate, endDate}
+	args = append(args, startDate, endDate)
+	args = append(args, scopeArgs...)
+	args = append(args, startDate, endDate)
+	args = append(args, scopeArgs...)
+	args = append(args, startDate, endDate)
+	args = append(args, scopeArgs...)
+	query = fmt.Sprintf(query, factoryFilter, factoryFilter, factoryFilter)
 
 	err := r.db.Raw(query, args...).Scan(&results).Error
 
@@ -325,7 +338,7 @@ func (r *AnalyticsRepository) GetTrendData(startDate, endDate string, factoryID 
 }
 
 // GetEquipmentPerformanceRanking returns equipment ranking by performance (availability)
-func (r *AnalyticsRepository) GetEquipmentPerformanceRanking(limit int, factoryID *uint) ([]map[string]interface{}, error) {
+func (r *AnalyticsRepository) GetEquipmentPerformanceRanking(limit int, scope FactoryScope) ([]map[string]interface{}, error) {
 	var results []map[string]interface{}
 
 	query := `
@@ -344,9 +357,9 @@ func (r *AnalyticsRepository) GetEquipmentPerformanceRanking(limit int, factoryI
 		WHERE 1=1
 	`
 	args := []interface{}{}
-	if factoryID != nil {
-		query += " AND w.factory_id = ?"
-		args = append(args, *factoryID)
+	if clause, scopeArgs := scope.Clause("w.factory_id"); clause != "" {
+		query += clause
+		args = append(args, scopeArgs...)
 	}
 	query += ` GROUP BY e.id, e.code, e.name ORDER BY performance_score DESC LIMIT ?`
 	args = append(args, limit)
