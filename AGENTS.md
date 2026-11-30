@@ -35,7 +35,7 @@ The local VPS is resource-constrained (2 vCPU / 3.6 GB RAM; port 8080 is occupie
 - Push code (tracked files only): `instabox push eam-box /home/ubuntu/eam-agent eam-agent`
 - Backend gate: `instabox exec --background eam-box --cwd /data/home/eam-agent/backend -- 'go build ./... && go test ./...'` then `instabox jobs wait eam-box <job>` / `instabox jobs logs eam-box <job>`
 - Frontend gate: same, in `frontend/`: `npm install && npm run build && npx vue-tsc --noEmit` (no `type-check` script exists; vue-tsc is the equivalent)
-- Public URLs: `instabox port publish eam-box 4173` (frontend `npm run preview -- --host 0.0.0.0 --port 4173`, proxies /api to backend) and `instabox port publish eam-box 8080` (backend, memory mode; admin/admin123)
+- Public URLs: `instabox port publish eam-box 4173` (frontend `npm run preview -- --host 0.0.0.0 --port 4173`, proxies /api to backend) and `instabox port publish eam-box 8080` (backend; requires PostgreSQL — see `docker compose up -d postgres redis`; login admin/admin123)
 - Free tier: auto-suspends after 30 min idle (`instabox wake eam-box`), max 480 min per run
 
 This section overrides local-run instructions elsewhere in this file (`start-dev.sh`, `go run`, `docker-compose`) — those remain as reference for other machines only.
@@ -277,11 +277,8 @@ All API routes prefixed with `/api/v1`. Base URL configured via `VITE_API_BASE_U
 ```bash
 cd backend
 
-# Run in memory mode (no DB required, mock data)
-go run main.go
-
-# Run in database mode (requires PostgreSQL + Redis)
-# Set EMS_STORAGE_MODE=database in .env or use config.docker.yaml
+# Requires PostgreSQL + Redis (single storage mode: there is no in-memory mode)
+# Local: docker compose up -d postgres redis
 go run main.go
 
 # Run tests
@@ -369,7 +366,7 @@ docker-compose logs -f backend
 - **Repositories**: `backend/internal/repository/*.go`
 - **Agent subsystem**: `backend/internal/agent/`
 - **Auth middleware**: `backend/internal/middleware/auth.go`
-- **Dev config**: `backend/config/config.yaml` (memory mode)
+- **Dev config**: `backend/config/config.yaml` (points at local PostgreSQL/Redis)
 - **Docker config**: `backend/config/config.docker.yaml` (database mode)
 
 ### Frontend
@@ -457,7 +454,7 @@ When writing raw SQL queries in repository layer, always use the GORM-generated 
 ## Testing Guidelines
 
 - All new Go packages with business logic must include `_test.go` files covering core functions
-- **Tests run against real PostgreSQL** (the memory storage mode was removed in T01/T03). There is no in-memory fake: a test that never touches the database is not exercising the path production uses.
+- **Tests run against real PostgreSQL** (the memory storage mode was removed in T01/T03). A test that never touches the database is not exercising the path production uses. One legacy suite (`internal/agent/repository/memory_agent_test.go`) still seeds an in-memory store; it is deleted with `pkg/memory` in T03.
 - Test pattern: `db := testdb.Setup(t)` (in `internal/testdb`) then seed with `testdb.SeedOrg` / `SeedEquipment` / `SeedUser`. `Setup` migrates every model into a per-process schema, wires `repository.DB` and `config.Cfg`, and truncates before/after each test.
 - Each test binary gets its own PostgreSQL schema, so `go test ./...` may run packages in parallel without tests stepping on each other's rows.
 - Local prerequisite (tests **fail**, never skip, when the database is unreachable):

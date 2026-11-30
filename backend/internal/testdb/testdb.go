@@ -9,6 +9,8 @@ package testdb
 import (
 	"fmt"
 	"os"
+	"strings"
+	"sync"
 	"testing"
 
 	"github.com/ems/backend/internal/model"
@@ -21,18 +23,29 @@ import (
 
 const defaultDSN = "host=127.0.0.1 port=5432 user=ems password=ems123 dbname=ems_test sslmode=disable TimeZone=UTC"
 
-// DSN resolves the test database connection string.
+// DSN resolves the test database connection string, with this process's private
+// schema pinned in search_path so every connection lands there regardless of
+// pool recycling.
+//
 // EMS_TEST_DATABASE_DSN wins; otherwise the local docker postgres default.
 func DSN() string {
-	if dsn := os.Getenv("EMS_TEST_DATABASE_DSN"); dsn != "" {
+	dsn := defaultDSN
+	if env := os.Getenv("EMS_TEST_DATABASE_DSN"); env != "" {
+		dsn = env
+	}
+	if strings.Contains(dsn, "search_path=") {
 		return dsn
 	}
-	return defaultDSN
+	return dsn + fmt.Sprintf(" search_path=%s,public", schemaName)
 }
 
 // schema is created per test binary (one process per package), so packages run
 // in parallel by `go test ./...` never truncate each other's rows.
 var schemaName = fmt.Sprintf("testdb_%d", os.Getpid())
+
+// migrateOnce migrates the per-process schema a single time: AutoMigrate
+// introspects 36 models, and Setup runs once per test.
+var migrateOnce sync.Once
 
 // Setup connects to the test database, migrates every model into a private
 // schema, wires the package globals the production code reads, and truncates
@@ -50,27 +63,29 @@ func Setup(t *testing.T) *gorm.DB {
 		t.Fatalf("testdb: connect %s: %v\n(hint: run `docker run -d --name ems-test-pg -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 -e POSTGRES_DB=ems_test -p 5432:5432 postgres:15-alpine`)", DSN(), err)
 	}
 
-	// One connection per process: search_path is a session setting, so pinning
-	// the pool to a single connection is what keeps every query inside the
-	// package's private schema.
-	sqlDB, err := db.DB()
-	if err != nil {
-		t.Fatalf("testdb: sql.DB: %v", err)
-	}
-	sqlDB.SetMaxOpenConns(1)
-
-	if err := db.Exec("CREATE SCHEMA IF NOT EXISTS " + schemaName).Error; err != nil {
-		t.Fatalf("testdb: create schema %s: %v", schemaName, err)
-	}
-	if err := db.Exec("SET search_path TO " + schemaName + ", public").Error; err != nil {
-		t.Fatalf("testdb: set search_path %s: %v", schemaName, err)
-	}
-
-	for _, m := range model.AllModels() {
-		if err := db.AutoMigrate(m); err != nil {
-			t.Fatalf("testdb: automigrate %T: %v", m, err)
+	// search_path travels in the DSN (see DSN), so it survives connection
+	// recycling and the pool does not need pinning to one connection.
+	migrateOnce.Do(func() {
+		// Drop first: a recycled PID would otherwise inherit a stale schema.
+		// Step off it first — PostgreSQL will not drop the current schema.
+		if err := db.Exec("SET search_path TO public").Error; err != nil {
+			t.Fatalf("testdb: reset search_path: %v", err)
 		}
-	}
+		if err := db.Exec("DROP SCHEMA IF EXISTS " + schemaName + " CASCADE").Error; err != nil {
+			t.Fatalf("testdb: drop schema %s: %v", schemaName, err)
+		}
+		if err := db.Exec("CREATE SCHEMA " + schemaName).Error; err != nil {
+			t.Fatalf("testdb: create schema %s: %v", schemaName, err)
+		}
+		if err := db.Exec("SET search_path TO " + schemaName + ", public").Error; err != nil {
+			t.Fatalf("testdb: set search_path %s: %v", schemaName, err)
+		}
+		for _, m := range model.AllModels() {
+			if err := db.AutoMigrate(m); err != nil {
+				t.Fatalf("testdb: automigrate %T: %v", m, err)
+			}
+		}
+	})
 
 	truncate(t, db)
 
@@ -111,9 +126,9 @@ func truncate(t *testing.T, db *gorm.DB) {
 // tasks carry real foreign keys in PostgreSQL (the memory store never enforced
 // them).
 type Org struct {
-	Base         model.Base
-	Factory      model.Factory
-	Workshop     model.Workshop
+	Base          model.Base
+	Factory       model.Factory
+	Workshop      model.Workshop
 	EquipmentType model.EquipmentType
 }
 
