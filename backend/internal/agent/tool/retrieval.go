@@ -5,8 +5,6 @@ import (
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/agent/repository"
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
 	internalRepo "github.com/ems/backend/internal/repository"
 	"sort"
 	"strings"
@@ -18,53 +16,14 @@ type RetrievalTool struct {
 }
 
 func NewRetrievalTool(agentRepo repository.IAgentRepository) *RetrievalTool {
-	var knowledgeRepo *internalRepo.KnowledgeArticleRepository
-	if config.Cfg.Storage.Mode != "memory" {
-		knowledgeRepo = internalRepo.NewKnowledgeArticleRepository()
-	}
-	
 	return &RetrievalTool{
 		agentRepo:     agentRepo,
-		knowledgeRepo: knowledgeRepo,
+		knowledgeRepo: internalRepo.NewKnowledgeArticleRepository(),
 	}
 }
 
 // GetEquipmentProfile returns basic profile for an equipment
 func (t *RetrievalTool) GetEquipmentProfile(id uint, user model.User) (map[string]interface{}, error) {
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		e := store.FindEquipment(id)
-		if e == nil { return nil, fmt.Errorf("equipment not found") }
-		
-		// Permission check
-		if user.Role != "admin" && user.FactoryID != nil {
-			workshop, ok := store.Workshops[e.WorkshopID]
-			if !ok || workshop.FactoryID != *user.FactoryID {
-				return nil, fmt.Errorf("access denied: equipment belongs to another factory")
-			}
-		}
-
-		res := map[string]interface{}{
-			"id": e.ID, "code": e.Code, "name": e.Name, "status": e.Status,
-			"purchase_price": e.PurchasePrice,
-			"purchase_date": e.PurchaseDate,
-			"service_life_years": e.ServiceLifeYears,
-			"scrap_value": e.ScrapValue,
-			"hourly_loss": e.HourlyLoss,
-		}
-		if et, ok := store.EquipmentTypes[e.TypeID]; ok {
-			res["type_name"] = et.Name
-		}
-		if ws, ok := store.Workshops[e.WorkshopID]; ok {
-			res["workshop_name"] = ws.Name
-			if fac, ok := store.Factories[ws.FactoryID]; ok {
-				res["factory_name"] = fac.Name
-			}
-		}
-		return res, nil
-	}
-
-	// DB Mode
 	repo := internalRepo.NewEquipmentRepo()
 	e, err := repo.GetByID(id)
 	if err != nil { return nil, err }
@@ -173,29 +132,5 @@ func (t *RetrievalTool) SearchManualKnowledge(query string, equipmentTypeID *uin
 }
 
 func (t *RetrievalTool) searchKnowledge(query string, equipmentTypeID *uint) ([]model.KnowledgeArticle, error) {
-	if config.Cfg.Storage.Mode == "memory" {
-		var results []model.KnowledgeArticle
-		store := memory.GetStore()
-		count := 0
-		for _, art := range store.KnowledgeArticles {
-			if count >= 5 {
-				break
-			}
-			match := strings.Contains(strings.ToLower(art.Title), strings.ToLower(query)) ||
-				strings.Contains(strings.ToLower(art.FaultPhenomenon), strings.ToLower(query)) ||
-				strings.Contains(strings.ToLower(art.Solution), strings.ToLower(query))
-			
-			if match {
-				if equipmentTypeID != nil && art.EquipmentTypeID != nil && *art.EquipmentTypeID != *equipmentTypeID {
-					continue
-				}
-				results = append(results, *art)
-				count++
-			}
-		}
-		return results, nil
-	}
-	
-	// Database mode
 	return t.knowledgeRepo.Search(query)
 }

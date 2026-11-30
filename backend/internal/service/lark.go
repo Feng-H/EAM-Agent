@@ -12,7 +12,6 @@ import (
 	"github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/pkg/config"
 	"github.com/ems/backend/pkg/lark"
-	"github.com/ems/backend/pkg/memory"
 )
 
 type LarkService struct {
@@ -21,8 +20,6 @@ type LarkService struct {
 }
 
 func NewLarkService() *LarkService {
-	// If repository.DB is nil, we might be in memory mode or not fully initialized
-	// We'll still create the service, but repository calls might fail if not careful
 	return &LarkService{
 		userRepo:     repository.NewUserRepository(),
 		agentService: agentService.NewAgentService(),
@@ -57,20 +54,8 @@ func (s *LarkService) HandleIncomingMessage(ctx context.Context, botUser model.U
 
 	// 1. Try to find bound user (the sender)
 	var user *model.User
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		for _, u := range store.Users {
-			if u.LarkOpenID != nil && *u.LarkOpenID == openID {
-				user = u
-				break
-			}
-		}
-	} else {
-		var err error
-		user, err = s.userRepo.GetByLarkOpenID(openID)
-		if err != nil {
-			user = nil
-		}
+	if u, err := s.userRepo.GetByLarkOpenID(openID); err == nil {
+		user = u
 	}
 
 	if user == nil {

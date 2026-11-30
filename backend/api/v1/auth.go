@@ -13,8 +13,6 @@ import (
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/pkg/jwt"
-	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
 	"gorm.io/gorm"
@@ -35,19 +33,9 @@ func Login(c *gin.Context) {
 	}
 
 	var user model.User
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		u := store.FindUserByUsername(req.Username)
-		if u == nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "用户名或密码错误"})
-			return
-		}
-		user = *u
-	} else {
-		if err := db.Where("username = ?", req.Username).First(&user).Error; err != nil {
-			c.JSON(http.StatusUnauthorized, gin.H{"error": "用户名或密码错误"})
-			return
-		}
+	if err := db.Where("username = ?", req.Username).First(&user).Error; err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "用户名或密码错误"})
+		return
 	}
 
 	if !user.IsActive {
@@ -92,19 +80,9 @@ func Login(c *gin.Context) {
 func GetCurrentUser(c *gin.Context) {
 	userID, _ := middleware.GetUserID(c)
 	var user model.User
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		u := store.FindUser(userID)
-		if u == nil {
-			c.JSON(404, gin.H{"error": "用户不存在"})
-			return
-		}
-		user = *u
-	} else {
-		if err := db.First(&user, userID).Error; err != nil {
-			c.JSON(404, gin.H{"error": "用户不存在"})
-			return
-		}
+	if err := db.First(&user, userID).Error; err != nil {
+		c.JSON(404, gin.H{"error": "用户不存在"})
+		return
 	}
 	c.JSON(200, dto.UserInfo{
 		ID: user.ID, Username: user.Username, Name: user.Name, Role: string(user.Role),
@@ -140,13 +118,7 @@ func ChangePassword(c *gin.Context) {
 	}
 
 	var user model.User
-	if config.Cfg.Storage.Mode == "memory" {
-		u := memory.GetStore().FindUser(userID)
-		if u == nil { c.JSON(404, gin.H{"error": "用户不存在"}); return }
-		user = *u
-	} else {
-		if err := db.First(&user, userID).Error; err != nil { c.JSON(404, gin.H{"error": "用户不存在"}); return }
-	}
+	if err := db.First(&user, userID).Error; err != nil { c.JSON(404, gin.H{"error": "用户不存在"}); return }
 
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.OldPassword)); err != nil {
 		c.JSON(400, gin.H{"error": "原密码错误"})
@@ -158,18 +130,10 @@ func ChangePassword(c *gin.Context) {
 		c.JSON(500, gin.H{"error": "Failed to hash password"})
 		return
 	}
-	if config.Cfg.Storage.Mode == "memory" {
-		memory.GetStore().UpdateUser(userID, func(u *model.User) {
-			u.PasswordHash = string(h)
-			u.MustChangePassword = false
-			u.FirstLogin = false
-		})
-	} else {
-		user.PasswordHash = string(h)
-		user.MustChangePassword = false
-		user.FirstLogin = false
-		db.Save(&user)
-	}
+	user.PasswordHash = string(h)
+	user.MustChangePassword = false
+	user.FirstLogin = false
+	db.Save(&user)
 	c.JSON(200, gin.H{"message": "密码修改成功"})
 }
 
@@ -189,17 +153,10 @@ func ApplyForAccount(c *gin.Context) {
 	}
 
 	// Check duplicate username
-	if config.Cfg.Storage.Mode == "memory" {
-		if memory.GetStore().FindUserByUsername(req.Username) != nil {
-			c.JSON(409, gin.H{"error": "用户名已存在"})
-			return
-		}
-	} else {
-		var existing model.User
-		if err := db.Where("username = ?", req.Username).First(&existing).Error; err == nil {
-			c.JSON(409, gin.H{"error": "用户名已存在"})
-			return
-		}
+	var existing model.User
+	if err := db.Where("username = ?", req.Username).First(&existing).Error; err == nil {
+		c.JSON(409, gin.H{"error": "用户名已存在"})
+		return
 	}
 
 	h, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
@@ -212,11 +169,7 @@ func ApplyForAccount(c *gin.Context) {
 		Role: model.UserRole(req.Role), FactoryID: req.FactoryID, Phone: req.Phone,
 		IsActive: true, ApprovalStatus: model.ApprovalStatusPending, MustChangePassword: true, FirstLogin: true,
 	}
-	if config.Cfg.Storage.Mode == "memory" {
-		memory.GetStore().AddUser(memory.GetStore().NextID(), &user)
-	} else {
-		db.Create(&user)
-	}
+	db.Create(&user)
 	c.JSON(201, gin.H{"message": "申请提交成功"})
 }
 

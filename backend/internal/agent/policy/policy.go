@@ -5,8 +5,6 @@ import (
 
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/repository"
-	"github.com/ems/backend/pkg/memory"
-	"github.com/ems/backend/pkg/config"
 )
 
 type AgentContext struct {
@@ -37,14 +35,8 @@ func (s *PolicyService) DeriveAgentContext(userID uint, role string, language st
 	}
 
 	// Fetch user to get factory_id
-	var user *model.User
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		user = store.FindUser(userID)
-	} else {
-		userRepo := repository.NewUserRepository()
-		user, _ = userRepo.GetByID(userID)
-	}
+	userRepo := repository.NewUserRepository()
+	user, _ := userRepo.GetByID(userID)
 
 	if user == nil {
 		return nil, fmt.Errorf("user not found")

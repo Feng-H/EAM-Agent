@@ -1,6 +1,6 @@
 // Package testdb provides a real PostgreSQL fixture for tests.
 //
-// Tests used to seed pkg/memory and exercise the memory branch of services and
+// Tests used to seed an in-memory store and exercise the memory branch of services and
 // agent tools. Since T01 removed the memory HTTP layer and T03 removes the
 // remaining memory branches, tests must exercise the same path production does.
 // This package boots that path: connect, migrate, truncate, wire globals.
@@ -92,9 +92,8 @@ func Setup(t *testing.T) *gorm.DB {
 	// Wire the globals production reads.
 	repository.Init(db)
 	config.Cfg = &config.Config{
-		Server:  config.ServerConfig{Mode: "test"},
-		JWT:     config.JWTConfig{Secret: "test-secret-not-for-production"},
-		Storage: config.StorageConfig{Mode: "database"},
+		Server: config.ServerConfig{Mode: "test"},
+		JWT:    config.JWTConfig{Secret: "test-secret-not-for-production"},
 	}
 
 	t.Cleanup(func() { truncate(t, db) })
