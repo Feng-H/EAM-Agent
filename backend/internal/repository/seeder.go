@@ -63,6 +63,13 @@ func SeedDatabase(db *gorm.DB) error {
 		if err != nil { return err }
 	}
 
+	// Demo factory lead: the account the public demo hands out. A supervisor
+	// sees the dashboard for its own factory only, so a visitor cannot reach
+	// global administration even with the published password.
+	if _, err := findOrCreateUser(db, "demo_supervisor", hp, "演示工厂主管", model.RoleSupervisor, &fac.ID, true); err != nil {
+		return err
+	}
+
 	var equipCount int64
 	db.Model(&model.Equipment{}).Count(&equipCount)
 	if equipCount >= 100 {
