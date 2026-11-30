@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/ems/backend/internal/agent/dto"
+	"github.com/ems/backend/internal/mcpdispatch"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/pkg/database"
@@ -141,139 +142,74 @@ func (ctrl *AgentController) MCPMessageHandler(c *gin.Context) {
 	c.Status(http.StatusAccepted)
 
 	go func() {
-		var responseData map[string]interface{}
-
-		switch rpcReq.Method {
-		case "initialize":
-			responseData = map[string]interface{}{
-				"jsonrpc": "2.0",
-				"id":      rpcReq.ID,
-				"result": map[string]interface{}{
-					"protocolVersion": "2024-11-05",
-					"capabilities": map[string]interface{}{
-						"tools": map[string]interface{}{},
-					},
-					"serverInfo": map[string]interface{}{
-						"name":    "eam-agent-sse",
-						"version": "1.0.0",
-					},
-				},
-			}
-		case "ping":
-			responseData = map[string]interface{}{
-				"jsonrpc": "2.0",
-				"id":      rpcReq.ID,
-				"result":  map[string]interface{}{},
-			}
-		case "tools/list":
-			tools, err := ctrl.agentService.ListTools(sess.User)
-			if err != nil {
-				responseData = map[string]interface{}{
-					"jsonrpc": "2.0",
-					"id":      rpcReq.ID,
-					"error": map[string]interface{}{
-						"code":    -32603,
-						"message": err.Error(),
-					},
-				}
-			} else {
-				type mcpToolItem struct {
-					Name        string      `json:"name"`
-					Description string      `json:"description"`
-					InputSchema interface{} `json:"inputSchema"`
-				}
-				var mcpTools []mcpToolItem
-				for _, t := range tools {
-					mcpTools = append(mcpTools, mcpToolItem{
-						Name:        t.Name,
-						Description: t.Description,
-						InputSchema: t.InputSchema,
-					})
-				}
-				responseData = map[string]interface{}{
-					"jsonrpc": "2.0",
-					"id":      rpcReq.ID,
-					"result": map[string]interface{}{
-						"tools": mcpTools,
-					},
-				}
-			}
-		case "tools/call":
-			var callParams struct {
-				Name      string                 `json:"name"`
-				Arguments map[string]interface{} `json:"arguments"`
-			}
-			if err := json.Unmarshal(rpcReq.Params, &callParams); err != nil {
-				responseData = map[string]interface{}{
-					"jsonrpc": "2.0",
-					"id":      rpcReq.ID,
-					"error": map[string]interface{}{
-						"code":    -32602,
-						"message": "Invalid params: " + err.Error(),
-					},
-				}
-			} else {
-				req := dto.CallToolRequest{
-					Name:      callParams.Name,
-					Arguments: callParams.Arguments,
-				}
-				callRes, err := ctrl.agentService.CallTool(sess.User, &req, sess.Scopes)
-				if err != nil {
-					responseData = map[string]interface{}{
-						"jsonrpc": "2.0",
-						"id":      rpcReq.ID,
-						"result": map[string]interface{}{
-							"content": []map[string]interface{}{
-								{"type": "text", "text": "Error: " + err.Error()},
-							},
-							"isError": true,
-						},
-					}
-				} else {
-					var textContent string
-					switch v := callRes.Content.(type) {
-					case string:
-						textContent = v
-					default:
-						if b, err := json.MarshalIndent(v, "", "  "); err == nil {
-							textContent = string(b)
-						} else {
-							textContent = fmt.Sprintf("%v", v)
-						}
-					}
-					responseData = map[string]interface{}{
-						"jsonrpc": "2.0",
-						"id":      rpcReq.ID,
-						"result": map[string]interface{}{
-							"content": []map[string]interface{}{
-								{"type": "text", "text": textContent},
-							},
-							"isError": callRes.IsError,
-						},
-					}
-				}
-			}
-		default:
-			if rpcReq.ID != nil {
-				responseData = map[string]interface{}{
-					"jsonrpc": "2.0",
-					"id":      rpcReq.ID,
-					"error": map[string]interface{}{
-						"code":    -32601,
-						"message": fmt.Sprintf("Method '%s' not found", rpcReq.Method),
-					},
-				}
-			}
+		idRaw, _ := json.Marshal(rpcReq.ID)
+		req := &mcpdispatch.Request{
+			JSONRPC: rpcReq.JSONRPC,
+			ID:      idRaw,
+			Method:  rpcReq.Method,
+			Params:  rpcReq.Params,
 		}
 
-		if responseData != nil {
-			if jsonBytes, err := json.Marshal(responseData); err == nil {
-				select {
-				case sess.MsgChan <- string(jsonBytes):
-				case <-sess.DoneChan:
-				case <-time.After(5 * time.Second):
-				}
+		backend := &sseBackend{ctrl: ctrl, user: sess.User, scopes: sess.Scopes}
+		info := mcpdispatch.ServerInfo{Name: "eam-agent-sse", Version: "1.0.0"}
+
+		out, err := mcpdispatch.Dispatch(req, backend, info)
+		if err != nil || out == nil {
+			return // notification or no response needed
+		}
+
+		if jsonBytes, err := json.Marshal(out); err == nil {
+			select {
+			case sess.MsgChan <- string(jsonBytes):
+			case <-sess.DoneChan:
+			case <-time.After(5 * time.Second):
 			}
 		}
 	}()
+}
+
+
+// sseBackend adapts the agent service to the mcpdispatch.Backend interface for
+// the SSE transport, scoping every call to the session's user and scopes.
+type sseBackend struct {
+	ctrl   *AgentController
+	user   model.User
+	scopes []string
+}
+
+func (b *sseBackend) ListTools() (interface{}, error) {
+	tools, err := b.ctrl.agentService.ListTools(b.user)
+	if err != nil {
+		return nil, err
+	}
+	type mcpToolItem struct {
+		Name        string      `json:"name"`
+		Description string      `json:"description"`
+		InputSchema interface{} `json:"inputSchema"`
+	}
+	items := make([]mcpToolItem, 0, len(tools))
+	for _, t := range tools {
+		items = append(items, mcpToolItem{Name: t.Name, Description: t.Description, InputSchema: t.InputSchema})
+	}
+	return items, nil
+}
+
+func (b *sseBackend) CallTool(name string, args map[string]interface{}) (mcpdispatch.ToolCallResult, error) {
+	req := dto.CallToolRequest{Name: name, Arguments: args}
+	res, err := b.ctrl.agentService.CallTool(b.user, &req, b.scopes)
+	if err != nil {
+		return mcpdispatch.ToolCallResult{}, err
+	}
+	var text string
+	switch v := res.Content.(type) {
+	case string:
+		text = v
+	default:
+		if pretty, err := json.MarshalIndent(v, "", "  "); err == nil {
+			text = string(pretty)
+		} else {
+			text = fmt.Sprintf("%v", v)
+		}
+	}
+	return mcpdispatch.ToolCallResult{Content: []mcpdispatch.ContentItem{{Type: "text", Text: text}}, IsError: res.IsError}, nil
 }

@@ -5,20 +5,45 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/ems/backend/internal/mcpdispatch"
 )
 
-func TestHandleInitialize(t *testing.T) {
-	req := JSONRPCRequest{
+func TestInitializeThroughSharedDispatch(t *testing.T) {
+	backend := &eamBackend{cfg: Config{BaseURL: "http://localhost:8080", Token: "test_token"}, client: &http.Client{}}
+	req := mcpdispatch.Request{
 		JSONRPC: "2.0",
-		ID:      1,
+		ID:      json.RawMessage("1"),
 		Method:  "initialize",
 	}
 
-	cfg := Config{BaseURL: "http://localhost:8080", Token: "test_token"}
-	client := &http.Client{}
+	out, err := mcpdispatch.Dispatch(&req, backend, mcpdispatch.ServerInfo{Name: "eam-agent-mcp", Version: "1.0.0"})
+	if err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	result, ok := out["result"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected result object, got %v", out)
+	}
+	if result["protocolVersion"] != mcpdispatch.ProtocolVersion {
+		t.Errorf("unexpected protocolVersion: %v", result["protocolVersion"])
+	}
+}
 
-	// Should not panic and send valid response
-	handleRequest(&req, cfg, client)
+func TestDispatch_MethodNotFound(t *testing.T) {
+	backend := &eamBackend{cfg: Config{}, client: &http.Client{}}
+	req := mcpdispatch.Request{JSONRPC: "2.0", ID: json.RawMessage("9"), Method: "no/such"}
+	out, err := mcpdispatch.Dispatch(&req, backend, mcpdispatch.ServerInfo{})
+	if err != nil {
+		t.Fatalf("dispatch: %v", err)
+	}
+	e, ok := out["error"].(map[string]interface{})
+	if !ok {
+		t.Fatalf("expected error object, got %v", out)
+	}
+	if e["code"] != float64(mcpdispatch.CodeMethodNotFound) {
+		t.Errorf("expected -32601, got %v", e["code"])
+	}
 }
 
 func TestFetchEAMToolsWithMock(t *testing.T) {
