@@ -15,6 +15,7 @@ import (
 	"github.com/ems/backend/internal/agent/tool"
 	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/model"
+	"github.com/ems/backend/internal/repairflow"
 	internalRepo "github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/pkg/config"
 	"github.com/ems/backend/pkg/database"
@@ -1544,27 +1545,31 @@ func (s *AgentService) handleCloseRepairOrder(user model.User, args map[string]i
 		return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
 	}
 
-	now := time.Now()
-	updates := map[string]interface{}{
-		"status":       model.RepairClosed,
-		"solution":     solution,
-		"completed_at": &now,
-		"closed_at":    &now,
-	}
-	if faultReason != "" {
-		updates["fault_code"] = faultReason
+	// Close through the workflow module: the agent must not skip
+	// testing -> confirmed -> audited, and equipment status must return to
+	// running like any other close. Illegal from the current state -> error.
+	tr, err := repairflow.Next(order.Status, model.RepairClosed)
+	if err != nil {
+		return nil, err
 	}
 
-	if err := db.Model(&order).Updates(updates).Error; err != nil {
+	now := time.Now()
+	repairflow.Apply(&order, tr, now)
+	order.Solution = solution
+	if faultReason != "" {
+		order.FaultCode = faultReason
+	}
+
+	if err := db.Save(&order).Error; err != nil {
 		return nil, fmt.Errorf("failed to update order: %w", err)
 	}
 
 	db.Create(&model.RepairLog{
 		OrderID: orderID,
 		UserID:  user.ID,
-		Action:  "agent_close_order",
-		Content: fmt.Sprintf("Closed by Agent: %s", solution),
+		Action:  tr.Action,
+		Content: fmt.Sprintf("%s (Closed by Agent: %s)", tr.Content, solution),
 	})
 
-	return fmt.Sprintf("Repair order #%d completed and closed successfully", orderID), nil
+	return fmt.Sprintf("Repair order #%d closed successfully", orderID), nil
 }

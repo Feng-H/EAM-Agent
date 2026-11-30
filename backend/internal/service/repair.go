@@ -7,6 +7,7 @@ import (
 
 	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/model"
+	"github.com/ems/backend/internal/repairflow"
 	"github.com/ems/backend/internal/repository"
 )
 
@@ -119,8 +120,8 @@ func (s *RepairOrderService) AssignOrder(orderID uint, assignTo uint, assignedBy
 		return nil, ErrNotFound
 	}
 
-	if order.Status != model.RepairPending {
-		return nil, errors.New("only pending orders can be assigned")
+	if _, err := repairflow.Next(order.Status, model.RepairAssigned); err != nil {
+		return nil, err
 	}
 
 	// Verify assignee exists
@@ -129,13 +130,14 @@ func (s *RepairOrderService) AssignOrder(orderID uint, assignTo uint, assignedBy
 	}
 
 	order.AssignedTo = &assignTo
-	order.Status = model.RepairAssigned
+	tr := repairflow.MustNext(order.Status, model.RepairAssigned)
+	repairflow.Apply(order, tr, time.Now())
 	if err := s.orderRepo.Update(order); err != nil {
 		return nil, err
 	}
 
 	// Create log
-	s.createLog(orderID, assignedBy, "assigned", fmt.Sprintf("指派给维修工 #%d", assignTo))
+	s.createLog(orderID, assignedBy, tr.Action, fmt.Sprintf("指派给维修工 #%d", assignTo))
 
 	return s.orderRepo.GetByID(orderID)
 }
@@ -189,19 +191,19 @@ func (s *RepairOrderService) StartRepair(orderID uint, userID uint) error {
 		return err
 	}
 
-	if order.Status != model.RepairAssigned {
-		return errors.New("order is not in assignable state")
+	tr, err := repairflow.Next(order.Status, model.RepairInProgress)
+	if err != nil {
+		return err
 	}
 
 	now := time.Now()
-	order.Status = model.RepairInProgress
-	order.StartedAt = &now
+	repairflow.Apply(order, tr, now)
 
 	if err := s.orderRepo.Update(order); err != nil {
 		return err
 	}
 
-	s.createLog(orderID, userID, "started", "开始维修")
+	s.createLog(orderID, userID, tr.Action, tr.Content)
 
 	return nil
 }
@@ -247,30 +249,26 @@ func (s *RepairOrderService) UpdateRepair(orderID uint, userID uint, req *Update
 		return err
 	}
 
-	// Handle status transition
-	var statusChanged bool
-	var newStatus model.RepairStatus
-	var logContent string
-
+	// Handle status transition through the workflow module
+	var tr *repairflow.Transition
 	switch req.NextStatus {
 	case "testing":
-		if order.Status == model.RepairInProgress {
-			newStatus = model.RepairTesting
-			logContent = "等待报修人确认"
-			statusChanged = true
+		t, err := repairflow.Next(order.Status, model.RepairTesting)
+		if err != nil {
+			return err
 		}
+		tr = &t
+		tr.Content = "等待报修人确认"
 	case "confirmed", "completed":
-		if order.Status == model.RepairInProgress || order.Status == model.RepairTesting {
-			now := time.Now()
-			newStatus = model.RepairConfirmed
-			order.CompletedAt = &now
-			logContent = "维修完成，等待审核"
-			statusChanged = true
+		t, err := repairflow.Next(order.Status, model.RepairConfirmed)
+		if err != nil {
+			return err
 		}
+		tr = &t
 	}
 
-	if statusChanged {
-		order.Status = newStatus
+	if tr != nil {
+		repairflow.Apply(order, *tr, time.Now())
 	}
 
 	if err := s.orderRepo.Update(order); err != nil {
@@ -278,8 +276,10 @@ func (s *RepairOrderService) UpdateRepair(orderID uint, userID uint, req *Update
 	}
 
 	logAction := "updated"
-	if statusChanged {
-		logAction = "status_changed"
+	logContent := ""
+	if tr != nil {
+		logAction = tr.Action
+		logContent = tr.Content
 	}
 	s.createLog(orderID, userID, logAction, logContent)
 
@@ -293,29 +293,31 @@ func (s *RepairOrderService) ConfirmRepair(orderID uint, userID uint, accepted b
 		return err
 	}
 
-	if order.Status != model.RepairTesting && order.Status != model.RepairConfirmed {
-		return errors.New("order is not ready for confirmation")
+	target := model.RepairConfirmed
+	if !accepted {
+		target = model.RepairInProgress
+	}
+	tr, err := repairflow.Next(order.Status, target)
+	if err != nil {
+		return err
 	}
 
-	if accepted {
-		now := time.Now()
-		order.Status = model.RepairAudited
-		order.ConfirmedAt = &now
-		if order.CompletedAt == nil {
-			order.CompletedAt = &now
-		}
-		s.createLog(orderID, userID, "confirmed", "确认维修完成")
-	} else {
-		// Reject - send back to in_progress
-		order.Status = model.RepairInProgress
-		s.createLog(orderID, userID, "rejected", "确认不通过: "+comment)
-	}
+	repairflow.Apply(order, tr, time.Now())
 
 	if len(photos) > 0 {
 		order.Photos = photos
 	}
 
-	return s.orderRepo.Update(order)
+	if err := s.orderRepo.Update(order); err != nil {
+		return err
+	}
+
+	if accepted {
+		s.createLog(orderID, userID, tr.Action, tr.Content)
+	} else {
+		s.createLog(orderID, userID, tr.Action, tr.Content+": "+comment)
+	}
+	return nil
 }
 
 // AuditRepair audits a confirmed repair (supervisor/engineer)
@@ -325,14 +327,20 @@ func (s *RepairOrderService) AuditRepair(orderID uint, userID uint, req *dto.Aud
 		return err
 	}
 
-	if order.Status != model.RepairAudited {
-		return errors.New("order is not ready for audit")
+	// Approval walks the legal route confirmed → audited → closed; a rejection
+	// loops back to in_progress. Both go through the workflow module.
+	tr, err := repairflow.Next(order.Status, model.RepairAudited)
+	if err != nil {
+		return err
 	}
 
 	if req.Approved {
-		now := time.Now()
-		order.Status = model.RepairClosed
-		order.AuditedAt = &now
+		closeTr, err := repairflow.Next(model.RepairAudited, model.RepairClosed)
+		if err != nil {
+			return err
+		}
+		// 送审: confirmed → audited
+		repairflow.Apply(order, tr, time.Now())
 
 		// Update costs from audit
 		cost := &model.RepairCostDetail{
@@ -347,18 +355,24 @@ func (s *RepairOrderService) AuditRepair(orderID uint, userID uint, req *dto.Aud
 			return err
 		}
 
+		// 关闭: audited → closed (equipment back to running)
+		repairflow.Apply(order, closeTr, time.Now())
+
 		// Update equipment status back to running
 		if equipment, err := s.equipRepo.GetByID(order.EquipmentID); err == nil {
 			equipment.Status = "running"
 			s.equipRepo.Update(equipment)
 		}
 
-		s.createLog(orderID, userID, "audited", "审核通过，工单关闭")
+		s.createLog(orderID, userID, closeTr.Action, closeTr.Content)
 	} else {
 		// Reject - send back to in_progress
-		order.Status = model.RepairInProgress
-		order.ConfirmedAt = nil
-		s.createLog(orderID, userID, "audit_rejected", "审核不通过: "+req.Comment)
+		closeTr, err := repairflow.Next(order.Status, model.RepairInProgress)
+		if err != nil {
+			return err
+		}
+		repairflow.Apply(order, closeTr, time.Now())
+		s.createLog(orderID, userID, closeTr.Action, closeTr.Content+": "+req.Comment)
 	}
 
 	return s.orderRepo.Update(order)
