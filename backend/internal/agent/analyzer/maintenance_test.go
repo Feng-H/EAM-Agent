@@ -5,19 +5,18 @@ import (
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/agent/tool"
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
+	"github.com/ems/backend/internal/testdb"
 )
 
 func TestMaintenanceAnalyzer_Audit(t *testing.T) {
-	config.Cfg = &config.Config{
-		Storage: config.StorageConfig{Mode: "memory"},
-	}
+	db := testdb.Setup(t)
+	org := testdb.SeedOrg(t, db)
 
 	analyzer := NewMaintenanceAnalyzer(nil, tool.NewMaintenanceTool())
 
 	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
 	req := &dto.MaintenanceAuditRequest{
-		FactoryID: 1,
+		FactoryID: org.Factory.ID,
 		TimeRange: dto.TimeRange{StartDate: "2026-05-01"},
 	}
 

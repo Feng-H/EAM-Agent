@@ -1,19 +1,42 @@
 main:
   push:
     # 后端单元测试：CNB 弹性云主机
+    # T02 起测试跑在真实 PostgreSQL 上（memory 存储模式已移除），
+    # 因此流水线用 dind 起一个 postgres 侧车，测试库不可用即失败，不静默跳过。
     - name: backend-test
       runner:
         cpus: 4
+      services:
+        - docker
       docker:
         image: golang:1.24
       env:
         GOPROXY: https://goproxy.cn,direct
+        EMS_TEST_DATABASE_DSN: host=127.0.0.1 port=5432 user=ems password=ems123 dbname=ems_test sslmode=disable TimeZone=UTC
       stages:
         - name: go test
           script: |
             set -e
             trap 'code=$?; if [ $code -ne 0 ] && [ -n "$DISCORD_WEBHOOK_URL" ]; then curl -s -H "Content-Type: application/json" -X POST -d "{\"embeds\":[{\"title\":\"🚨 EAM-Agent 后端单元测试失败 (CNB)\",\"color\":15158332,\"description\":\"Go 单元测试未通过，请检查代码变更。\"}]}" "$DISCORD_WEBHOOK_URL"; fi' EXIT
-            cd backend && go test ./...
+
+            docker rm -f ems-test-pg >/dev/null 2>&1 || true
+            docker run -d --name ems-test-pg --network host \
+              -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 -e POSTGRES_DB=ems_test \
+              postgres:15-alpine
+
+            echo "waiting for postgres..."
+            for i in $(seq 1 60); do
+              if docker exec ems-test-pg pg_isready -U ems -d ems_test >/dev/null 2>&1; then
+                echo "postgres ready after ${i}s"
+                break
+              fi
+              sleep 1
+            done
+            docker exec ems-test-pg pg_isready -U ems -d ems_test
+
+            cd backend
+            go build ./...
+            go test ./...
 
     # 前端构建：CNB 弹性云主机
     - name: frontend-build

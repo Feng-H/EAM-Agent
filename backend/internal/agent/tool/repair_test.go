@@ -5,50 +5,59 @@ import (
 	"time"
 
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
+	"github.com/ems/backend/internal/testdb"
+	"gorm.io/gorm"
 )
 
-func setupRepairToolTest() (*RepairTool, *memory.Store) {
-	config.Cfg = &config.Config{
-		Storage: config.StorageConfig{Mode: "memory"},
+// setupRepairToolTest wires the tool to a real PostgreSQL fixture and seeds the
+// organization chain every equipment row needs (foreign keys are enforced here,
+// unlike the memory store the tests used to seed).
+func setupRepairToolTest(t *testing.T) (*RepairTool, *gorm.DB, testdb.Org, model.User) {
+	t.Helper()
+	db := testdb.Setup(t)
+	org := testdb.SeedOrg(t, db)
+	admin := testdb.SeedUser(t, db, org, "reporter", model.RoleAdmin)
+	return NewRepairTool(), db, org, admin
+}
+
+// seedOrder creates a repair order with the reporter foreign key satisfied and
+// returns it with a database-assigned ID.
+func seedOrder(t *testing.T, db *gorm.DB, reporterID, equipmentID uint, status model.RepairStatus) model.RepairOrder {
+	t.Helper()
+	order := model.RepairOrder{
+		EquipmentID:      equipmentID,
+		ReporterID:       reporterID,
+		Status:           status,
+		FaultDescription: "test fault",
 	}
-	return NewRepairTool(), memory.GetStore()
+	if err := db.Create(&order).Error; err != nil {
+		t.Fatalf("seed order: %v", err)
+	}
+	return order
+}
+
+func adminUser() model.User {
+	return model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
 }
 
 func TestGetCostByEquipmentID_Aggregation(t *testing.T) {
-	rt, store := setupRepairToolTest()
+	rt, db, org, admin := setupRepairToolTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-COST")
 
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{BaseModel: model.BaseModel{ID: eqID}, WorkshopID: 1}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
+	o1 := seedOrder(t, db, admin.ID, eq.ID, model.RepairClosed)
+	o2 := seedOrder(t, db, admin.ID, eq.ID, model.RepairClosed)
 
-	o1 := store.NextID()
-	store.RepairOrders[o1] = &model.RepairOrder{
-		BaseModel:   model.BaseModel{ID: o1},
-		EquipmentID: eqID,
-		Status:      model.RepairClosed,
+	costs := []*model.RepairCostDetail{
+		{OrderID: o1.ID, SparePartCost: 1000.0, LaborCost: 500.0, OtherCost: 100.0, DowntimeLoss: 200.0},
+		{OrderID: o2.ID, SparePartCost: 2000.0, LaborCost: 300.0, OtherCost: 50.0, DowntimeLoss: 100.0},
 	}
-	o2 := store.NextID()
-	store.RepairOrders[o2] = &model.RepairOrder{
-		BaseModel:   model.BaseModel{ID: o2},
-		EquipmentID: eqID,
-		Status:      model.RepairClosed,
+	for _, c := range costs {
+		if err := db.Create(c).Error; err != nil {
+			t.Fatalf("seed cost detail: %v", err)
+		}
 	}
 
-	c1 := store.NextID()
-	store.RepairCostDetails[c1] = &model.RepairCostDetail{
-		ID: c1, OrderID: o1,
-		SparePartCost: 1000.0, LaborCost: 500.0, OtherCost: 100.0, DowntimeLoss: 200.0,
-	}
-	c2 := store.NextID()
-	store.RepairCostDetails[c2] = &model.RepairCostDetail{
-		ID: c2, OrderID: o2,
-		SparePartCost: 2000.0, LaborCost: 300.0, OtherCost: 50.0, DowntimeLoss: 100.0,
-	}
-
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	result, err := rt.GetCostByEquipmentID(eqID, user)
+	result, err := rt.GetCostByEquipmentID(eq.ID, adminUser())
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -63,14 +72,10 @@ func TestGetCostByEquipmentID_Aggregation(t *testing.T) {
 }
 
 func TestGetCostByEquipmentID_Empty(t *testing.T) {
-	rt, store := setupRepairToolTest()
+	rt, db, org, _ := setupRepairToolTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-EMPTY")
 
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{BaseModel: model.BaseModel{ID: eqID}, WorkshopID: 1}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
-
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	result, err := rt.GetCostByEquipmentID(eqID, user)
+	result, err := rt.GetCostByEquipmentID(eq.ID, adminUser())
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -80,33 +85,25 @@ func TestGetCostByEquipmentID_Empty(t *testing.T) {
 }
 
 func TestGetFailureStats_MTTR(t *testing.T) {
-	rt, store := setupRepairToolTest()
-
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{BaseModel: model.BaseModel{ID: eqID}, WorkshopID: 1}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
+	rt, db, org, admin := setupRepairToolTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-MTTR")
 
 	now := time.Now()
 	start := now.Add(-4 * time.Hour)
-	end := now
-
-	o1 := store.NextID()
-	store.RepairOrders[o1] = &model.RepairOrder{
-		BaseModel:   model.BaseModel{ID: o1},
-		EquipmentID: eqID,
-		Status:      model.RepairClosed,
-		StartedAt:   &start,
-		CompletedAt: &end,
+	order := seedOrder(t, db, admin.ID, eq.ID, model.RepairClosed)
+	order.StartedAt = &start
+	order.CompletedAt = &now
+	if err := db.Save(&order).Error; err != nil {
+		t.Fatalf("update order timestamps: %v", err)
 	}
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	result, err := rt.GetFailureStats(eqID, user)
+	result, err := rt.GetFailureStats(eq.ID, adminUser())
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
 
-	if result["repair_count"] != 1 {
-		t.Errorf("Expected repair_count 1, got %v", result["repair_count"])
+	if result["repair_count"] != int64(1) {
+		t.Errorf("Expected repair_count 1, got %v (%T)", result["repair_count"], result["repair_count"])
 	}
 	if result["mttr"] == 0 {
 		t.Error("Expected non-zero MTTR")
@@ -114,43 +111,32 @@ func TestGetFailureStats_MTTR(t *testing.T) {
 }
 
 func TestGetFailureStats_IgnoresOpenOrders(t *testing.T) {
-	rt, store := setupRepairToolTest()
+	rt, db, org, admin := setupRepairToolTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-OPEN")
 
-	eqID := store.NextID()
-	store.Equipment[eqID] = &model.Equipment{BaseModel: model.BaseModel{ID: eqID}, WorkshopID: 1}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: 1}
+	seedOrder(t, db, admin.ID, eq.ID, model.RepairPending)
 
-	o1 := store.NextID()
-	store.RepairOrders[o1] = &model.RepairOrder{
-		BaseModel:   model.BaseModel{ID: o1},
-		EquipmentID: eqID,
-		Status:      model.RepairPending,
+	result, err := rt.GetFailureStats(eq.ID, adminUser())
+	if err != nil {
+		t.Fatalf("Unexpected error: %v", err)
 	}
-
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: "admin"}
-	result, _ := rt.GetFailureStats(eqID, user)
-	if result["repair_count"] != 0 {
-		t.Error("Expected 0 repair count for pending orders (not audited/closed)")
+	if result["repair_count"] != int64(0) {
+		t.Errorf("Expected 0 repair count for pending orders (not audited/closed), got %v", result["repair_count"])
 	}
 }
 
 func TestGetFailureStats_PermissionDenied(t *testing.T) {
-	rt, store := setupRepairToolTest()
+	rt, db, org, _ := setupRepairToolTest(t)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-DENY")
 
-	eqID := store.NextID()
-	factory1 := uint(1)
-	factory2 := uint(2)
-	store.Equipment[eqID] = &model.Equipment{BaseModel: model.BaseModel{ID: eqID}, WorkshopID: 1}
-	store.Workshops[1] = &model.Workshop{BaseModel: model.BaseModel{ID: 1}, FactoryID: factory1}
-
+	otherFactory := org.Factory.ID + 1
 	user := model.User{
-		BaseModel:  model.BaseModel{ID: 2},
-		Role:       "engineer",
-		FactoryID:  &factory2,
+		BaseModel: model.BaseModel{ID: 2},
+		Role:      model.RoleEngineer,
+		FactoryID: &otherFactory,
 	}
 
-	_, err := rt.GetFailureStats(eqID, user)
-	if err == nil {
+	if _, err := rt.GetFailureStats(eq.ID, user); err == nil {
 		t.Error("Expected permission denied for different factory")
 	}
 }
