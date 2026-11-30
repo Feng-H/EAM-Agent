@@ -15,9 +15,9 @@ func setupPolicyTest(t *testing.T) (*gorm.DB, uint) {
 	factoryID := org.Factory.ID
 
 	users := []*model.User{
-		{BaseModel: model.BaseModel{ID: 1}, Username: "admin", Role: model.RoleAdmin, FactoryID: &factoryID},
-		{BaseModel: model.BaseModel{ID: 2}, Username: "engineer", Role: model.RoleEngineer, FactoryID: &factoryID},
-		{BaseModel: model.BaseModel{ID: 3}, Username: "operator", Role: model.RoleOperator},
+		{Username: "admin", Role: model.RoleAdmin, FactoryID: &factoryID},
+		{Username: "engineer", Role: model.RoleEngineer, FactoryID: &factoryID},
+		{Username: "operator", Role: model.RoleOperator},
 	}
 	for _, u := range users {
 		if err := db.Create(u).Error; err != nil {
@@ -27,11 +27,25 @@ func setupPolicyTest(t *testing.T) (*gorm.DB, uint) {
 	return db, factoryID
 }
 
+// userIDs returns admin/engineer/operator ids assigned by the database.
+func userIDs(t *testing.T, db *gorm.DB) (admin, engineer, operator uint) {
+	t.Helper()
+	find := func(username string) uint {
+		var u model.User
+		if err := db.Where("username = ?", username).First(&u).Error; err != nil {
+			t.Fatalf("lookup user %s: %v", username, err)
+		}
+		return u.ID
+	}
+	return find("admin"), find("engineer"), find("operator")
+}
+
 func TestDeriveAgentContext_DefaultLanguage(t *testing.T) {
-	setupPolicyTest(t)
+	db, _ := setupPolicyTest(t)
+	admin, _, _ := userIDs(t, db)
 	svc := NewPolicyService()
 
-	ctx, err := svc.DeriveAgentContext(1, "admin", "")
+	ctx, err := svc.DeriveAgentContext(admin, "admin", "")
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -41,10 +55,11 @@ func TestDeriveAgentContext_DefaultLanguage(t *testing.T) {
 }
 
 func TestDeriveAgentContext_CustomLanguage(t *testing.T) {
-	setupPolicyTest(t)
+	db, _ := setupPolicyTest(t)
+	admin, _, _ := userIDs(t, db)
 	svc := NewPolicyService()
 
-	ctx, err := svc.DeriveAgentContext(1, "admin", "en-US")
+	ctx, err := svc.DeriveAgentContext(admin, "admin", "en-US")
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -54,10 +69,11 @@ func TestDeriveAgentContext_CustomLanguage(t *testing.T) {
 }
 
 func TestDeriveAgentContext_FactoryID(t *testing.T) {
-	_, factoryID := setupPolicyTest(t)
+	db, factoryID := setupPolicyTest(t)
+	_, engineer, _ := userIDs(t, db)
 	svc := NewPolicyService()
 
-	ctx, err := svc.DeriveAgentContext(2, "engineer", "")
+	ctx, err := svc.DeriveAgentContext(engineer, "engineer", "")
 	if err != nil {
 		t.Fatalf("Unexpected error: %v", err)
 	}
@@ -70,7 +86,7 @@ func TestDeriveAgentContext_UserNotFound(t *testing.T) {
 	setupPolicyTest(t)
 	svc := NewPolicyService()
 
-	_, err := svc.DeriveAgentContext(999, "admin", "")
+	_, err := svc.DeriveAgentContext(999999, "admin", "")
 	if err == nil {
 		t.Error("Expected error for non-existent user")
 	}

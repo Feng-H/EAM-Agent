@@ -1,6 +1,7 @@
 package tool
 
 import (
+	"math"
 	"testing"
 	"time"
 
@@ -105,8 +106,15 @@ func TestGetFailureStats_MTTR(t *testing.T) {
 	if result["repair_count"] != int64(1) {
 		t.Errorf("Expected repair_count 1, got %v (%T)", result["repair_count"], result["repair_count"])
 	}
-	if result["mttr"] == 0 {
-		t.Error("Expected non-zero MTTR")
+	if downtime, ok := result["total_downtime"].(float64); !ok {
+		t.Errorf("Expected float64 total_downtime, got %T", result["total_downtime"])
+	} else if math.Abs(downtime-4.0) > 0.01 {
+		t.Errorf("Expected total_downtime 4.0h for one 4h repair, got %v", downtime)
+	}
+	if mttr, ok := result["mttr"].(float64); !ok {
+		t.Errorf("Expected float64 mttr, got %T", result["mttr"])
+	} else if math.Abs(mttr-4.0) > 0.01 {
+		t.Errorf("Expected MTTR 4.0h for one 4h repair, got %v", mttr)
 	}
 }
 
@@ -129,11 +137,11 @@ func TestGetFailureStats_PermissionDenied(t *testing.T) {
 	rt, db, org, _ := setupRepairToolTest(t)
 	eq := testdb.SeedEquipment(t, db, org, "EQ-DENY")
 
-	otherFactory := org.Factory.ID + 1
+	otherOrg := testdb.SeedOrgNamed(t, db, "OTHER")
 	user := model.User{
 		BaseModel: model.BaseModel{ID: 2},
 		Role:      model.RoleEngineer,
-		FactoryID: &otherFactory,
+		FactoryID: &otherOrg.Factory.ID,
 	}
 
 	if _, err := rt.GetFailureStats(eq.ID, user); err == nil {
