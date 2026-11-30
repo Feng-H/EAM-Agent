@@ -764,6 +764,8 @@ func CreateEquipment(c *gin.Context) {
 		PurchaseDate:          req.PurchaseDate,
 		Status:                req.Status,
 		DedicatedMaintenanceID: req.DedicatedMaintenanceID,
+		PositionX:             req.PositionX,
+		PositionY:             req.PositionY,
 	}
 
 	equipment, err := equipmentService.Create(createReq)
@@ -806,6 +808,8 @@ func UpdateEquipment(c *gin.Context) {
 		PurchaseDate:          req.PurchaseDate,
 		Status:                req.Status,
 		DedicatedMaintenanceID: req.DedicatedMaintenanceID,
+		PositionX:             req.PositionX,
+		PositionY:             req.PositionY,
 	}
 
 	equipment, err := equipmentService.Update(uint(id), updateReq)
@@ -949,6 +953,8 @@ func equipmentToResponse(e *model.Equipment) dto.EquipmentResponse {
 		PurchaseDate:            e.PurchaseDate,
 		Status:                  e.Status,
 		DedicatedMaintenanceID:  e.DedicatedMaintenanceID,
+		PositionX:               e.PositionX,
+		PositionY:               e.PositionY,
 		CreatedAt:               e.CreatedAt,
 		UpdatedAt:               e.UpdatedAt,
 	}

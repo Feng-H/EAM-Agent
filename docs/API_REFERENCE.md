@@ -132,6 +132,8 @@ Agent 接口使用统一信封：
 
 设备状态：`running` / `stopped` / `maintenance` / `scrapped`。
 
+设备对象还包含 `position_x` / `position_y`（产线布局看板上的摆放坐标，`0,0` 表示未设置，界面会自动排布）。创建/更新设备时可写入这两个字段；布局看板拖拽保存走的就是 `PUT /equipment/:id`。
+
 ---
 
 ## 5. 点检

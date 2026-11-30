@@ -75,6 +75,21 @@
             <div v-if="!sidebarCollapsed" class="nav-indicator"></div>
           </router-link>
 
+          <router-link to="/layout" class="nav-item" :class="{ active: isActive('/layout') }">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <rect x="3" y="3" width="7" height="7" rx="1"/>
+                <rect x="14" y="3" width="7" height="7" rx="1"/>
+                <rect x="3" y="14" width="7" height="7" rx="1"/>
+                <rect x="14" y="14" width="7" height="7" rx="1"/>
+              </svg>
+            </div>
+            <transition name="nav-text">
+              <span v-show="!sidebarCollapsed" class="nav-text">产线布局</span>
+            </transition>
+            <div v-if="!sidebarCollapsed" class="nav-indicator"></div>
+          </router-link>
+
           <div v-if="canManageOrg" class="nav-group" :class="{ active: isGroupActive('/organization') }">
             <button class="nav-item nav-group-toggle" @click="toggleGroup('organization')">
               <div class="nav-icon">

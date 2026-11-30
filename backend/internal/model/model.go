@@ -112,6 +112,11 @@ type Equipment struct {
 	Type             *EquipmentType `json:"type,omitempty" gorm:"foreignKey:TypeID"`
 	WorkshopID       uint           `json:"workshop_id" gorm:"index"`
 	Workshop         *Workshop      `json:"workshop,omitempty" gorm:"foreignKey:WorkshopID"`
+
+	// Position on the workshop floor plan. 0,0 means "not placed yet"; the
+	// layout board lays those devices out automatically.
+	PositionX float64 `json:"position_x" gorm:"default:0"`
+	PositionY float64 `json:"position_y" gorm:"default:0"`
 	
 	DedicatedMaintenanceID *uint `json:"dedicated_maintenance_id"`
 	DedicatedMaintenance   *User `json:"dedicated_maintenance,omitempty" gorm:"foreignKey:DedicatedMaintenanceID"`

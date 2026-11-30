@@ -53,6 +53,8 @@ export interface Equipment {
   status: 'running' | 'stopped' | 'maintenance' | 'scrapped'
   dedicated_maintenance_id?: number
   dedicated_maintenance_name?: string
+  position_x?: number
+  position_y?: number
   created_at: string
   updated_at: string
 }
@@ -144,6 +146,8 @@ export const equipmentApi = {
     purchase_date?: string
     status?: string
     dedicated_maintenance_id?: number
+    position_x?: number
+    position_y?: number
   }) => request.post<Equipment>('/equipment', data),
 
   update: (
@@ -157,6 +161,8 @@ export const equipmentApi = {
       purchase_date?: string
       status?: string
       dedicated_maintenance_id?: number
+      position_x?: number
+      position_y?: number
     }
   ) => request.put<Equipment>(`/equipment/${id}`, data),
 

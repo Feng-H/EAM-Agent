@@ -76,6 +76,8 @@ type EquipmentRequest struct {
 	PurchaseDate           *time.Time `json:"purchase_date"`
 	Status                 string     `json:"status"`
 	DedicatedMaintenanceID *uint      `json:"dedicated_maintenance_id"`
+	PositionX              float64    `json:"position_x"`
+	PositionY              float64    `json:"position_y"`
 }
 
 type EquipmentResponse struct {
@@ -94,6 +96,8 @@ type EquipmentResponse struct {
 	Status                  string     `json:"status"`
 	DedicatedMaintenanceID  *uint      `json:"dedicated_maintenance_id"`
 	DedicatedMaintenanceName string    `json:"dedicated_maintenance_name,omitempty"`
+	PositionX               float64    `json:"position_x"`
+	PositionY               float64    `json:"position_y"`
 	CreatedAt               time.Time  `json:"created_at"`
 	UpdatedAt               time.Time  `json:"updated_at"`
 }

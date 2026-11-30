@@ -115,6 +115,12 @@ const routes: RouteRecordRaw[] = [
         meta: { title: '设备详情' },
       },
       {
+        path: 'layout',
+        name: 'LineLayout',
+        component: () => import('@/views/equipment/LineLayoutView.vue'),
+        meta: { title: '产线布局' },
+      },
+      {
         path: 'organization',
         name: 'Organization',
         component: () => import('@/views/equipment/OrganizationView.vue'),
