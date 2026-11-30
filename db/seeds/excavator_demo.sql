@@ -326,3 +326,8 @@ FROM (
   FROM equipment WHERE qr_code LIKE 'EXC-%'
 ) p
 WHERE e.id = p.id;
+
+-- A few non-running devices so the layout board visibly exercises status colours.
+UPDATE equipment SET status = 'maintenance' WHERE qr_code = 'EXC-RW-03';
+UPDATE equipment SET status = 'stopped' WHERE qr_code = 'EXC-LC-01';
+UPDATE equipment SET status = 'scrapped' WHERE qr_code = 'EXC-AG-04';
