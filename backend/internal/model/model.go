@@ -587,5 +587,18 @@ func AllModels() []interface{} {
 		&AgentMessage{},
 		&AgentPushSubscription{},
 		&UserAPIKey{},
+		&UserFactory{},
 	}
+}
+
+// UserFactory grants a user access to one factory. A user's effective factory
+// scope is this set; users.factory_id stays as the primary (default) factory so
+// existing single-factory rows and reports keep working.
+type UserFactory struct {
+	ID        uint      `json:"id" gorm:"primarykey"`
+	UserID    uint      `json:"user_id" gorm:"not null;uniqueIndex:idx_user_factory"`
+	User      *User     `json:"user,omitempty" gorm:"foreignKey:UserID"`
+	FactoryID uint      `json:"factory_id" gorm:"not null;uniqueIndex:idx_user_factory"`
+	Factory   *Factory  `json:"factory,omitempty" gorm:"foreignKey:FactoryID"`
+	CreatedAt time.Time `json:"created_at"`
 }

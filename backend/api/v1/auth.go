@@ -4,14 +4,17 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"net/http"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/middleware"
+	"github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/pkg/jwt"
 	"github.com/gin-gonic/gin"
 	"golang.org/x/crypto/bcrypt"
@@ -68,6 +71,7 @@ func Login(c *gin.Context) {
 			Name:              user.Name,
 			Role:              string(user.Role),
 			FactoryID:         user.FactoryID,
+			FactoryIDs:        authz.FactoryIDs(user),
 			ApprovalStatus:    string(user.ApprovalStatus),
 			MustChangePassword: user.MustChangePassword,
 			LarkOpenID:        user.LarkOpenID,
@@ -86,7 +90,8 @@ func GetCurrentUser(c *gin.Context) {
 	}
 	c.JSON(200, dto.UserInfo{
 		ID: user.ID, Username: user.Username, Name: user.Name, Role: string(user.Role),
-		FactoryID: user.FactoryID, ApprovalStatus: string(user.ApprovalStatus), MustChangePassword: user.MustChangePassword,
+		FactoryID: user.FactoryID, FactoryIDs: authz.FactoryIDs(user),
+		ApprovalStatus: string(user.ApprovalStatus), MustChangePassword: user.MustChangePassword,
 		LarkOpenID: user.LarkOpenID,
 	})
 }
@@ -367,4 +372,60 @@ func formatTimePtr(t *time.Time) *string {
 	}
 	s := t.Format("2006-01-02 15:04:05")
 	return &s
+}
+
+// SetUserFactories replaces a user's factory grants. Admin only (enforced by the
+// route group). The first id also becomes the primary factory so existing
+// single-factory code paths and reports keep a sensible default.
+//
+// PUT /api/v1/users/:id/factories  {"factory_ids": [1,2]}
+func SetUserFactories(c *gin.Context) {
+	id, err := strconv.ParseUint(c.Param("id"), 10, 64)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "invalid user id"})
+		return
+	}
+
+	var req dto.SetUserFactoriesRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+
+	var user model.User
+	if err := db.First(&user, id).Error; err != nil {
+		c.JSON(http.StatusNotFound, gin.H{"error": "用户不存在"})
+		return
+	}
+
+	// Every granted factory must exist; a typo must not silently widen a scope.
+	for _, factoryID := range req.FactoryIDs {
+		var count int64
+		if err := db.Model(&model.Factory{}).Where("id = ?", factoryID).Count(&count).Error; err != nil {
+			c.JSON(http.StatusInternalServerError, gin.H{"error": "factory lookup failed"})
+			return
+		}
+		if count == 0 {
+			c.JSON(http.StatusBadRequest, gin.H{"error": fmt.Sprintf("工厂 %d 不存在", factoryID)})
+			return
+		}
+	}
+
+	repo := repository.NewUserFactoryRepository()
+	if err := repo.ReplaceForUser(user.ID, req.FactoryIDs); err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	if len(req.FactoryIDs) > 0 {
+		user.FactoryID = &req.FactoryIDs[0]
+	} else {
+		user.FactoryID = nil
+	}
+	if err := db.Save(&user).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+
+	c.JSON(http.StatusOK, gin.H{"message": "工厂权限已更新", "factory_ids": authz.FactoryIDs(user)})
 }

@@ -19,6 +19,7 @@ type UserInfo struct {
 	Name              string  `json:"name"`
 	Role              string  `json:"role"`
 	FactoryID         *uint   `json:"factory_id"`
+	FactoryIDs        []uint  `json:"factory_ids"`
 	ApprovalStatus    string  `json:"approval_status"`
 	MustChangePassword bool   `json:"must_change_password"`
 	LarkOpenID        *string `json:"lark_openid"`
@@ -92,6 +93,7 @@ type UserListResponse struct {
 	ApprovalStatus    string `json:"approval_status"`
 	MustChangePassword bool   `json:"must_change_password"`
 	FactoryID         *uint  `json:"factory_id"`
+	FactoryIDs        []uint `json:"factory_ids"`
 	CreatedAt         string `json:"created_at"`
 }
 
@@ -130,4 +132,9 @@ type APIKeyResponse struct {
 	ExpiresAt   *string `json:"expires_at"`
 	IsActive    bool    `json:"is_active"`
 	CreatedAt   string  `json:"created_at"`
+}
+
+// SetUserFactoriesRequest replaces a user's factory grants.
+type SetUserFactoriesRequest struct {
+	FactoryIDs []uint `json:"factory_ids" binding:"required"`
 }

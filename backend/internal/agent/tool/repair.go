@@ -3,6 +3,7 @@ package tool
 import (
 	"fmt"
 	"github.com/ems/backend/internal/model"
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/repository"
 )
 
@@ -17,14 +18,10 @@ func NewRepairTool() *RepairTool {
 }
 
 func (t *RepairTool) checkPermission(equipmentID uint, user model.User) error {
-	if user.Role == "admin" || user.FactoryID == nil {
-		return nil
-	}
-
 	repo := repository.NewEquipmentRepo()
 	e, err := repo.GetByID(equipmentID)
 	if err != nil { return err }
-	if e.Workshop.FactoryID != *user.FactoryID {
+	if e.Workshop == nil || !authz.CanAccessFactory(user, e.Workshop.FactoryID) {
 		return fmt.Errorf("access denied: equipment belongs to another factory")
 	}
 	return nil
@@ -48,9 +45,10 @@ func (t *RepairTool) GetRecentOrdersByEquipment(equipmentID uint, limit int, use
 }
 
 func (t *RepairTool) GetOrdersByFilter(filter repository.RepairOrderFilter, user model.User) ([]model.RepairOrder, int64, error) {
-	// If user is not admin, restrict to their factory
-	if user.Role != "admin" && user.FactoryID != nil {
-		filter.FactoryID = *user.FactoryID
+	// Restrict to the caller's factory scope; a single-factory user keeps the
+	// existing single-value filter, a multi-factory user filters by set.
+	if ids := authz.FactoryIDs(user); len(ids) == 1 {
+		filter.FactoryID = ids[0]
 	}
 
 	return t.orderRepo.List(filter)

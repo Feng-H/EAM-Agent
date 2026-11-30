@@ -13,6 +13,7 @@ import (
 	"github.com/ems/backend/internal/agent/prompt"
 	"github.com/ems/backend/internal/agent/repository"
 	"github.com/ems/backend/internal/agent/tool"
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/model"
 	internalRepo "github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/pkg/config"
@@ -296,9 +297,9 @@ func (s *AgentService) handleSearchEquipment(user model.User, args map[string]in
 	db := database.GetDB()
 	var equipments []model.Equipment
 	query := db.Preload("Workshop").Preload("Workshop.Factory")
-	if user.Role != "admin" && user.FactoryID != nil {
+	if ids := authz.FactoryIDs(user); ids != nil {
 		query = query.Joins("JOIN workshops ON equipment.workshop_id = workshops.id").
-			Where("workshops.factory_id = ?", *user.FactoryID)
+			Where("workshops.factory_id IN ?", ids)
 	}
 	err := query.Where("equipment.name ILIKE ? OR equipment.code ILIKE ?", "%"+keyword+"%", "%"+keyword+"%").
 		Limit(10).Find(&equipments).Error
@@ -318,8 +319,8 @@ func (s *AgentService) handleGetSparePartInventory(user model.User, args map[str
 	db := database.GetDB()
 	var inventories []model.SparePartInventory
 	query := db.Preload("Factory").Preload("SparePart").Where("spare_part_id = ?", partID)
-	if user.Role != "admin" && user.FactoryID != nil {
-		query = query.Where("factory_id = ?", *user.FactoryID)
+	if ids := authz.FactoryIDs(user); ids != nil {
+		query = query.Where("factory_id IN ?", ids)
 	} else if fid, ok := args["factory_id"]; ok {
 		query = query.Where("factory_id = ?", fid)
 	}
@@ -339,10 +340,10 @@ func (s *AgentService) handleReportRepair(user model.User, args map[string]inter
 	if err := db.Joins("JOIN workshops ON workshops.id = equipment.workshop_id").First(&equipment, equipID).Error; err != nil {
 		return nil, fmt.Errorf("equipment not found")
 	}
-	if user.Role != "admin" && user.FactoryID != nil {
+	{
 		var workshop model.Workshop
 		db.First(&workshop, equipment.WorkshopID)
-		if workshop.FactoryID != *user.FactoryID {
+		if !authz.CanAccessFactory(user, workshop.FactoryID) {
 			return nil, fmt.Errorf("permission denied: equipment belongs to another factory")
 		}
 	}
@@ -371,10 +372,8 @@ func (s *AgentService) handleGetEquipmentFinancials(user model.User, args map[st
 	}
 
 	// Permission check
-	if user.Role != model.RoleAdmin && user.FactoryID != nil {
-		if equipment.Workshop == nil || equipment.Workshop.FactoryID != *user.FactoryID {
-			return nil, fmt.Errorf("permission denied")
-		}
+	if equipment.Workshop == nil || !authz.CanAccessFactory(user, equipment.Workshop.FactoryID) {
+		return nil, fmt.Errorf("permission denied")
 	}
 
 	return map[string]interface{}{
@@ -986,8 +985,8 @@ func (s *AgentService) extractEquipmentID(message string, user model.User) uint 
 	// Load all equipment for context matching. In a real system, use semantic search or NER.
 	// Filter by factory at query level for efficiency
 	query := database.GetDB().Joins("JOIN workshops ON workshops.id = equipment.workshop_id")
-	if user.Role != "admin" && user.FactoryID != nil {
-		query = query.Where("workshops.factory_id = ?", *user.FactoryID)
+	if ids := authz.FactoryIDs(user); ids != nil {
+		query = query.Where("workshops.factory_id IN ?", ids)
 	}
 	
 	if err := query.Find(&equipments).Error; err != nil {
@@ -1284,10 +1283,10 @@ func (s *AgentService) NotifyEvent(eventType string, targetID uint, context map[
 		if err := database.GetDB().Joins("JOIN workshops ON workshops.id = equipment.workshop_id").First(&equipment, targetID).Error; err != nil {
 			continue
 		}
-		if user.Role != "admin" && user.FactoryID != nil {
+		{
 			var workshop model.Workshop
 			database.GetDB().First(&workshop, equipment.WorkshopID)
-			if workshop.FactoryID != *user.FactoryID {
+			if !authz.CanAccessFactory(user, workshop.FactoryID) {
 				continue // 跨工厂，跳过此订阅者
 			}
 		}
@@ -1497,10 +1496,8 @@ func (s *AgentService) handleUpdateRepairProgress(user model.User, args map[stri
 		return nil, fmt.Errorf("repair order #%d not found", orderID)
 	}
 
-	if user.Role != "admin" && user.FactoryID != nil {
-		if order.Equipment == nil || order.Equipment.Workshop == nil || order.Equipment.Workshop.FactoryID != *user.FactoryID {
-			return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
-		}
+	if order.Equipment == nil || order.Equipment.Workshop == nil || !authz.CanAccessFactory(user, order.Equipment.Workshop.FactoryID) {
+		return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
 	}
 
 	logEntry := model.RepairLog{
@@ -1543,10 +1540,8 @@ func (s *AgentService) handleCloseRepairOrder(user model.User, args map[string]i
 		return nil, fmt.Errorf("repair order #%d not found", orderID)
 	}
 
-	if user.Role != "admin" && user.FactoryID != nil {
-		if order.Equipment == nil || order.Equipment.Workshop == nil || order.Equipment.Workshop.FactoryID != *user.FactoryID {
-			return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
-		}
+	if order.Equipment == nil || order.Equipment.Workshop == nil || !authz.CanAccessFactory(user, order.Equipment.Workshop.FactoryID) {
+		return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
 	}
 
 	now := time.Now()

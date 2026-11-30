@@ -5,6 +5,7 @@ import (
 	"regexp"
 	"strings"
 
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/pkg/database"
 )
@@ -87,10 +88,12 @@ func (t *SQLAnalystTool) executeInDB(query string, user model.User) (interface{}
 	}
 
 	// 4. 多租户工厂隔离过滤 (Default Deny 策略)
-	if user.Role != "admin" && user.FactoryID != nil {
+	// 非管理员一律过滤：没有工厂授权的用户看不到任何行（此前会漏成"看全部"）。
+	scope := authz.Resolve(user)
+	if !scope.Unrestricted {
 		filteredRows := []map[string]interface{}{}
 		for _, row := range rows {
-			if t.isRowAuthorized(row, user) {
+			if t.isRowAuthorized(row, scope) {
 				filteredRows = append(filteredRows, row)
 			}
 		}
@@ -100,16 +103,14 @@ func (t *SQLAnalystTool) executeInDB(query string, user model.User) (interface{}
 	return rows, nil
 }
 
-func (t *SQLAnalystTool) isRowAuthorized(row map[string]interface{}, user model.User) bool {
-	if user.Role == "admin" || user.FactoryID == nil {
+func (t *SQLAnalystTool) isRowAuthorized(row map[string]interface{}, scope authz.Scope) bool {
+	if scope.Unrestricted {
 		return true
 	}
 
-	fid := *user.FactoryID
-
 	// 检查直接包含 factory_id 的情况
 	if val, ok := row["factory_id"]; ok {
-		return t.toUint(val) == fid
+		return scope.Allows(t.toUint(val))
 	}
 
 	// 检查包含 workshop_id 的情况
@@ -118,7 +119,7 @@ func (t *SQLAnalystTool) isRowAuthorized(row map[string]interface{}, user model.
 		if wsID > 0 {
 			var workshop model.Workshop
 			if err := database.GetDB().Select("factory_id").First(&workshop, wsID).Error; err == nil {
-				return workshop.FactoryID == fid
+				return scope.Allows(workshop.FactoryID)
 			}
 		}
 	}
@@ -129,7 +130,7 @@ func (t *SQLAnalystTool) isRowAuthorized(row map[string]interface{}, user model.
 		if eqID > 0 {
 			var eq model.Equipment
 			if err := database.GetDB().Preload("Workshop").First(&eq, eqID).Error; err == nil && eq.Workshop != nil {
-				return eq.Workshop.FactoryID == fid
+				return scope.Allows(eq.Workshop.FactoryID)
 			}
 		}
 	}

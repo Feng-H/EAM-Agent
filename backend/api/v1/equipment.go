@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/model"
@@ -619,14 +620,18 @@ func ListEquipment(c *gin.Context) {
 		PageSize:   query.PageSize,
 	}
 
-	role, _ := middleware.GetUserRole(c)
-	userFID, hasFID := middleware.GetFactoryID(c)
-	if role != "admin" && hasFID && userFID != nil {
-		if query.FactoryID != nil && *query.FactoryID != *userFID {
+	u, _ := currentUser(c)
+	scope := authz.Resolve(u)
+	if !scope.Unrestricted {
+		if query.FactoryID != nil && !scope.Allows(*query.FactoryID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权跨工厂查看其他工厂的设备资产"})
 			return
 		}
-		filter.FactoryID = userFID
+		// A scoped user listing without a filter sees their whole scope.
+		if query.FactoryID == nil && len(scope.FactoryIDs) == 1 {
+			only := scope.FactoryIDs[0]
+			filter.FactoryID = &only
+		}
 	}
 
 	result, err := equipmentService.List(filter)
@@ -663,10 +668,9 @@ func GetEquipment(c *gin.Context) {
 		return
 	}
 
-	role, _ := middleware.GetUserRole(c)
-	userFID, hasFID := middleware.GetFactoryID(c)
-	if role != "admin" && hasFID && userFID != nil && equipment.Workshop != nil {
-		if equipment.Workshop.FactoryID != *userFID {
+	if equipment.Workshop != nil {
+		u, _ := currentUser(c)
+		if !authz.Resolve(u).Allows(equipment.Workshop.FactoryID) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权查看其他工厂的设备资产"})
 			return
 		}
@@ -974,4 +978,21 @@ func handleServiceError(c *gin.Context, err error) {
 		status = http.StatusConflict
 	}
 	response.Error(c, status, err)
+}
+
+// currentUser rebuilds the authenticated user from the request context. Handlers
+// that need authorization need the user's identity (not just the decoded token
+// claims) because factory access is resolved from the database.
+func currentUser(c *gin.Context) (model.User, bool) {
+	userID, ok := middleware.GetUserID(c)
+	if !ok {
+		return model.User{}, false
+	}
+	role, _ := middleware.GetUserRole(c)
+	factoryID, _ := middleware.GetFactoryID(c)
+	return model.User{
+		BaseModel: model.BaseModel{ID: userID},
+		Role:      model.UserRole(role),
+		FactoryID: factoryID,
+	}, true
 }
