@@ -466,6 +466,7 @@ Key variables (set in `.env`, all prefixed with `EMS_`):
 - All agent conclusions should be backed by traceable evidence from database records
 - Repair status writes must go through `internal/repairflow`; never set a status directly
 - New documentation goes in `docs/` and is linked from `docs/README.md`; do not add an archive folder
+- Scope: this repository is EAM (equipment/asset reliability). Do not add MES concepts (production orders, routing, BOM, WIP, serial genealogy, quality-gate workflows) here — see `docs/adr/0001-eam-scope-not-mes.md`
 
 ### Agent Platform Architecture
 
