@@ -8,6 +8,7 @@
 | 2 | 后端注册了 `/swagger/*any`，但仓库没有生成的 spec（`backend/docs` 不存在，main.go 未 import docs 包） | Swagger UI 没有接口定义；请以 [API 参考](./API_REFERENCE.md) 为准 | `git ls-files backend/docs` |
 | 3 | `docs/AGENT_INTEGRATION.md` 中部分示例（工具清单、目录结构）是节选，完整清单以代码与 [API 参考](./API_REFERENCE.md#12-agent-工具mcp-ready) 为准 | 文档可能与代码不完全同步 | 见 `backend/internal/agent/service/agent.go` 的 `toolRegistry.Register` |
 | 4 | 种子账号和自助申请账号的 `must_change_password` 默认是 `true`（模型列默认值） | 公开演示需在种子后显式清标志（见 [部署手册 §11](./DEPLOYMENT.md#11-演示环境内部)）；生产环境应保留并要求改密 | `grep -n 'MustChangePassword' backend/internal/model/model.go` |
+| 5 | 首页的设备总数卡片走 `/equipment/statistics`，未做工厂过滤；台账列表和管理驾驶舱是过滤的 | 单工厂用户首页看到的是全局数字（例如挖掘机 demo 主管首页显示 135，台账只有 35） | `grep -n 'func GetEquipmentStatistics' -A 3 backend/api/v1/equipment.go` |
 
 ## 说明
 
