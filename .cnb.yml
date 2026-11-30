@@ -17,22 +17,34 @@ main:
         - name: go test
           script: |
             set -e
-            trap 'code=$?; if [ $code -ne 0 ] && [ -n "$DISCORD_WEBHOOK_URL" ]; then curl -s -H "Content-Type: application/json" -X POST -d "{\"embeds\":[{\"title\":\"🚨 EAM-Agent 后端单元测试失败 (CNB)\",\"color\":15158332,\"description\":\"Go 单元测试未通过，请检查代码变更。\"}]}" "$DISCORD_WEBHOOK_URL"; fi' EXIT
+            trap 'code=$?; if [ $code -ne 0 ]; then echo "--- ems-test-pg logs (last 50) ---"; docker logs --tail 50 ems-test-pg 2>&1 || echo "(no container: docker CLI or daemon unavailable)"; fi; if [ $code -ne 0 ] && [ -n "$DISCORD_WEBHOOK_URL" ]; then curl -s -H "Content-Type: application/json" -X POST -d "{\"embeds\":[{\"title\":\"🚨 EAM-Agent 后端单元测试失败 (CNB)\",\"color\":15158332,\"description\":\"Go 单元测试未通过，请检查代码变更。\"}]}" "$DISCORD_WEBHOOK_URL"; fi' EXIT
+
+            # The whole job rests on dind publishing 5432 on this container's
+            # loopback. Verify the docker CLI exists, then prove reachability
+            # from HERE (not from inside the postgres container) before testing.
+            command -v docker || { echo "FATAL: docker CLI missing despite services: docker"; exit 1; }
 
             docker rm -f ems-test-pg >/dev/null 2>&1 || true
             docker run -d --name ems-test-pg --network host \
               -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 -e POSTGRES_DB=ems_test \
               postgres:15-alpine
 
-            echo "waiting for postgres..."
-            for i in $(seq 1 60); do
-              if docker exec ems-test-pg pg_isready -U ems -d ems_test >/dev/null 2>&1; then
-                echo "postgres ready after ${i}s"
+            echo "waiting for postgres to accept connections on 127.0.0.1:5432..."
+            reachable=0
+            for i in $(seq 1 90); do
+              if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then
+                exec 3<&- 3>&-
+                reachable=1
+                echo "port reachable from build container after ${i}s"
                 break
               fi
               sleep 1
             done
-            docker exec ems-test-pg pg_isready -U ems -d ems_test
+            if [ "$reachable" -ne 1 ]; then
+              echo "FATAL: 127.0.0.1:5432 not reachable from the build container."
+              echo "The dind sidecar is not sharing this container's network namespace."
+              exit 1
+            fi
 
             cd backend
             go build ./...

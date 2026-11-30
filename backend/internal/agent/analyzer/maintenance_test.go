@@ -1,11 +1,11 @@
 package analyzer
 
 import (
-	"testing"
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/agent/tool"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/testdb"
+	"testing"
 )
 
 func TestMaintenanceAnalyzer_Audit(t *testing.T) {

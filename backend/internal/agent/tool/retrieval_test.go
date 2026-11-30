@@ -3,8 +3,8 @@ package tool
 import (
 	"testing"
 
-	agentrepo "github.com/ems/backend/internal/agent/repository"
 	"github.com/ems/backend/internal/agent/dto"
+	agentrepo "github.com/ems/backend/internal/agent/repository"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/testdb"
 	"gorm.io/gorm"
@@ -20,6 +20,12 @@ func setupRetrievalTest(t *testing.T) (*RetrievalTool, *gorm.DB, testdb.Org) {
 func TestGetEquipmentProfile_Found(t *testing.T) {
 	rt, db, org := setupRetrievalTest(t)
 	eq := testdb.SeedEquipment(t, db, org, "CNC-001")
+	if err := db.Model(&eq).Updates(map[string]interface{}{
+		"name":           "一号注塑机",
+		"purchase_price": 50000.0,
+	}).Error; err != nil {
+		t.Fatalf("update equipment: %v", err)
+	}
 
 	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
 	result, err := rt.GetEquipmentProfile(eq.ID, user)
@@ -29,6 +35,12 @@ func TestGetEquipmentProfile_Found(t *testing.T) {
 
 	if result["code"] != "CNC-001" {
 		t.Errorf("Expected code CNC-001, got %v", result["code"])
+	}
+	if result["name"] != "一号注塑机" {
+		t.Errorf("Expected name 一号注塑机, got %v", result["name"])
+	}
+	if result["purchase_price"] != 50000.0 {
+		t.Errorf("Expected purchase_price 50000, got %v", result["purchase_price"])
 	}
 	if result["type_name"] != org.EquipmentType.Name {
 		t.Errorf("Expected type_name %s, got %v", org.EquipmentType.Name, result["type_name"])
@@ -54,11 +66,11 @@ func TestGetEquipmentProfile_PermissionDenied(t *testing.T) {
 	rt, db, org := setupRetrievalTest(t)
 	eq := testdb.SeedEquipment(t, db, org, "CNC-DENY")
 
-	otherFactory := org.Factory.ID + 1
+	otherOrg := testdb.SeedOrgNamed(t, db, "OTHER")
 	user := model.User{
 		BaseModel: model.BaseModel{ID: 2},
 		Role:      model.RoleEngineer,
-		FactoryID: &otherFactory,
+		FactoryID: &otherOrg.Factory.ID,
 	}
 
 	if _, err := rt.GetEquipmentProfile(eq.ID, user); err == nil {
@@ -93,19 +105,30 @@ func TestSearchManualKnowledge_KnowledgeWeight(t *testing.T) {
 		t.Fatalf("seed knowledge article: %v", err)
 	}
 
-	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
-	found := false
-	for _, r := range mustSearch(t, rt, "轴承异响", user) {
-		if r.EvidenceType != "knowledge" {
-			continue
-		}
-		found = true
-		if r.Score < 0.70 {
-			t.Errorf("Expected base score >= 0.70 for knowledge article, got %f", r.Score)
-		}
+	// A manual chunk with the same match must rank below expert knowledge
+	// (weighted 1.0 knowledge vs 0.8 manual chunk).
+	doc := model.ManualDocument{Title: "轴承手册", EquipmentTypeID: &org.EquipmentType.ID}
+	if err := db.Create(&doc).Error; err != nil {
+		t.Fatalf("seed manual document: %v", err)
 	}
-	if !found {
-		t.Fatal("Expected at least 1 knowledge result")
+	chunk := model.ManualChunk{
+		DocumentID: doc.ID,
+		Content:    "轴承异响 检查润滑",
+	}
+	if err := db.Create(&chunk).Error; err != nil {
+		t.Fatalf("seed manual chunk: %v", err)
+	}
+
+	user := model.User{BaseModel: model.BaseModel{ID: 1}, Role: model.RoleAdmin}
+	results := mustSearch(t, rt, "轴承异响", user)
+	if len(results) == 0 {
+		t.Fatal("Expected at least 1 result")
+	}
+	if results[0].EvidenceType != "knowledge" {
+		t.Errorf("Expected expert knowledge to rank first, got %q", results[0].EvidenceType)
+	}
+	if results[0].Score < 0.70 {
+		t.Errorf("Expected base score >= 0.70 for knowledge article, got %f", results[0].Score)
 	}
 }
 
