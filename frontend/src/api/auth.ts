@@ -26,6 +26,7 @@ export interface UserInfo {
   name: string
   role: string
   factory_id?: number
+  factory_ids?: number[]
   approval_status: string
   must_change_password: boolean
   lark_openid?: string

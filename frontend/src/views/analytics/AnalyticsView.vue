@@ -6,7 +6,17 @@
         <span class="header-subtitle">设备运行、维保效率及资产健康度实时分析</span>
       </div>
       <div class="header-actions">
-        <el-select v-model="filterFactoryId" placeholder="全工厂" clearable @change="handleFactoryChange" style="width: 200px">
+        <!-- 多工厂权限才需要选择；单工厂用户自动锁定，管理员默认全工厂 -->
+        <el-select
+          v-if="showFactoryPicker"
+          v-model="filterFactoryIds"
+          multiple
+          collapse-tags
+          clearable
+          placeholder="全部工厂"
+          @change="handleFactoryChange"
+          style="width: 260px"
+        >
           <el-option v-for="f in factories" :key="f.id" :label="f.name" :value="f.id" />
         </el-select>
         <el-button @click="refreshAll" :icon="Refresh">刷新</el-button>
@@ -195,7 +205,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, onMounted, shallowRef } from 'vue'
+import { ref, computed, onMounted, shallowRef } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
 import { Box, Timer, CircleCheck, DataAnalysis, Refresh, QuestionFilled } from '@element-plus/icons-vue'
@@ -216,11 +226,20 @@ import {
   type EquipmentRanking
 } from '@/api/analytics'
 import { equipmentApi, type Factory } from '@/api/equipment'
+import { useAuthStore } from '@/stores/auth'
 
 const loading = ref(false)
 const chartLoading = ref(false)
-const filterFactoryId = ref<number>()
+const filterFactoryIds = ref<number[]>([])
 const factories = ref<Factory[]>([])
+const accessibleFactoryIds = ref<number[] | null>(null) // null = 管理员，全部
+
+// 只有多工厂权限的用户才看到选择器
+const showFactoryPicker = computed(() => accessibleFactoryIds.value === null || accessibleFactoryIds.value.length > 1)
+
+const factoryParam = computed(() =>
+  filterFactoryIds.value.length ? { factory_ids: filterFactoryIds.value.join(',') } : {}
+)
 const router = useRouter()
 
 const overview = ref<DashboardOverview>({
@@ -262,6 +281,15 @@ const loadFactories = async () => {
   } catch (err) {
     console.error('Failed to load factories')
   }
+
+  // 单工厂用户不需要选择器：直接把口径锁在他唯一的工厂上。
+  // 多工厂用户从"全部"开始，自己勾选；管理员也是全部。
+  const authStore = useAuthStore()
+  const ids = authStore.user?.factory_ids ?? []
+  accessibleFactoryIds.value = authStore.user?.role === 'admin' ? null : ids
+  if (ids.length === 1) {
+    filterFactoryIds.value = [ids[0]]
+  }
 }
 
 const handleFactoryChange = () => {
@@ -279,7 +307,7 @@ const refreshAll = () => {
 const loadOverview = async () => {
   loading.value = true
   try {
-    const res = await getDashboardOverview({ factory_id: filterFactoryId.value })
+    const res = await getDashboardOverview(factoryParam.value)
     overview.value = res.data
   } catch (err) {
     ElMessage.error('加载概览数据失败')
@@ -297,7 +325,7 @@ const loadTrendData = async () => {
     const res = await getTrendData({ 
       start_date: startDate, 
       end_date: endDate,
-      factory_id: filterFactoryId.value
+      ...factoryParam.value
     })
     trendData.value = res.data
     renderTrendChart()
@@ -310,11 +338,10 @@ const loadTrendData = async () => {
 
 const loadRankings = async () => {
   try {
-    const fId = filterFactoryId.value
     const [mtbf, down, perf] = await Promise.all([
-      getMTBFRanking({ limit: 5, factory_id: fId }),
-      getDowntimeRanking({ limit: 5, factory_id: fId }),
-      getPerformanceRanking({ limit: 5, factory_id: fId })
+      getMTBFRanking({ limit: 5, ...factoryParam.value }),
+      getDowntimeRanking({ limit: 5, ...factoryParam.value }),
+      getPerformanceRanking({ limit: 5, ...factoryParam.value })
     ])
     mtbfRanking.value = mtbf.data
     downtimeRanking.value = down.data

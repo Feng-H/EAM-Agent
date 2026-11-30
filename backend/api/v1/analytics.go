@@ -3,9 +3,11 @@ package v1
 import (
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
-	"github.com/ems/backend/internal/dto"
+	"github.com/ems/backend/internal/authz"
+	"github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -23,15 +25,12 @@ func InitAnalytics() {
 // @Tags analytics
 // @Router /analytics/dashboard [get]
 func GetDashboardOverview(c *gin.Context) {
-	var factoryID *uint
-	if fid := c.Query("factory_id"); fid != "" {
-		if parsed, err := strconv.ParseUint(fid, 10, 32); err == nil {
-			id := uint(parsed)
-			factoryID = &id
-		}
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
 	}
 
-	overview, err := analyticsService.GetDashboardOverview(factoryID)
+	overview, err := analyticsService.GetDashboardOverview(scope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -45,13 +44,12 @@ func GetDashboardOverview(c *gin.Context) {
 // @Tags analytics
 // @Router /analytics/mttr-mtbf [get]
 func GetMTTRMTBF(c *gin.Context) {
-	var query dto.AnalyticsQuery
-	if err := c.ShouldBindQuery(&query); err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+	scope, ok := analyticsScope(c)
+	if !ok {
 		return
 	}
 
-	mttrMtbf, err := analyticsService.GetMTTRMTBF(query.FactoryID)
+	mttrMtbf, err := analyticsService.GetMTTRMTBF(scope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -66,12 +64,9 @@ func GetMTTRMTBF(c *gin.Context) {
 func GetTrendData(c *gin.Context) {
 	startDate := c.Query("start_date")
 	endDate := c.Query("end_date")
-	var factoryID *uint
-	if fid := c.Query("factory_id"); fid != "" {
-		if parsed, err := strconv.ParseUint(fid, 10, 32); err == nil {
-			id := uint(parsed)
-			factoryID = &id
-		}
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
 	}
 
 	if startDate == "" {
@@ -81,7 +76,7 @@ func GetTrendData(c *gin.Context) {
 		endDate = time.Now().Format("2006-01-02")
 	}
 
-	trends, err := analyticsService.GetTrendData(startDate, endDate, factoryID)
+	trends, err := analyticsService.GetTrendData(startDate, endDate, scope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -101,15 +96,12 @@ func GetMTBFRanking(c *gin.Context) {
 			limit = int(parsed)
 		}
 	}
-	var factoryID *uint
-	if fid := c.Query("factory_id"); fid != "" {
-		if parsed, err := strconv.ParseUint(fid, 10, 32); err == nil {
-			id := uint(parsed)
-			factoryID = &id
-		}
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
 	}
 
-	ranking, err := analyticsService.GetMTBFRanking(limit, factoryID)
+	ranking, err := analyticsService.GetMTBFRanking(limit, scope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -129,15 +121,12 @@ func GetDowntimeRanking(c *gin.Context) {
 			limit = int(parsed)
 		}
 	}
-	var factoryID *uint
-	if fid := c.Query("factory_id"); fid != "" {
-		if parsed, err := strconv.ParseUint(fid, 10, 32); err == nil {
-			id := uint(parsed)
-			factoryID = &id
-		}
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
 	}
 
-	ranking, err := analyticsService.GetDowntimeRanking(limit, factoryID)
+	ranking, err := analyticsService.GetDowntimeRanking(limit, scope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -157,15 +146,12 @@ func GetPerformanceRanking(c *gin.Context) {
 			limit = int(parsed)
 		}
 	}
-	var factoryID *uint
-	if fid := c.Query("factory_id"); fid != "" {
-		if parsed, err := strconv.ParseUint(fid, 10, 32); err == nil {
-			id := uint(parsed)
-			factoryID = &id
-		}
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
 	}
 
-	ranking, err := analyticsService.GetPerformanceRanking(limit, factoryID)
+	ranking, err := analyticsService.GetPerformanceRanking(limit, scope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -214,4 +200,75 @@ func GetTopFailureEquipment(c *gin.Context) {
 	}
 
 	c.JSON(http.StatusOK, equipment)
+}
+
+// analyticsScope resolves the factory filter for an analytics request.
+//
+// Accepts factory_ids=1,2,3 (comma separated, repeated, or a mix) and keeps
+// factory_id=1 working for older clients. The result is always intersected with
+// what the caller may see: a scoped user asking for someone else's factory gets
+// 403, and a scoped user asking for nothing gets their own set (never "all").
+//
+// Returns ok=false when it has already written an error response.
+func analyticsScope(c *gin.Context) (repository.FactoryScope, bool) {
+	requested, parseErr := parseRequestedFactoryIDs(c)
+	if parseErr != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "factory_ids 必须是工厂 id 列表"})
+		return nil, false
+	}
+
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		return nil, false
+	}
+	allowed := authz.FactoryIDs(u) // nil == unrestricted
+
+	if len(requested) == 0 {
+		return repository.FactoryScope(allowed), true
+	}
+
+	if allowed != nil {
+		permitted := make(map[uint]bool, len(allowed))
+		for _, id := range allowed {
+			permitted[id] = true
+		}
+		for _, id := range requested {
+			if !permitted[id] {
+				c.JSON(http.StatusForbidden, gin.H{"error": "无权查看所选工厂的统计"})
+				return nil, false
+			}
+		}
+	}
+
+	return repository.FactoryScope(requested), true
+}
+
+// parseRequestedFactoryIDs reads factory_ids (list) and factory_id (legacy).
+func parseRequestedFactoryIDs(c *gin.Context) ([]uint, error) {
+	raw := c.QueryArray("factory_ids")
+	if legacy := c.Query("factory_id"); legacy != "" {
+		raw = append(raw, legacy)
+	}
+
+	seen := make(map[uint]bool)
+	ids := make([]uint, 0, len(raw))
+	for _, item := range raw {
+		for _, part := range strings.Split(item, ",") {
+			part = strings.TrimSpace(part)
+			if part == "" {
+				continue
+			}
+			parsed, err := strconv.ParseUint(part, 10, 32)
+			if err != nil {
+				return nil, err
+			}
+			id := uint(parsed)
+			if !seen[id] {
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids, nil
 }
