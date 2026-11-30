@@ -1,188 +1,162 @@
-# EMS 设备管理系统 v1.0
+# EAM-Agent · 设备管理系统
 
-> **NEW: Agent 平台能力升级!** 企业级设备管理平台，现已支持标准化 Agent 接口 (MCP-Ready)、多维度管理驾驶舱、全生命周期资产管理。
->
-> 🌐 **在线演示**: [https://ems.317316.xyz](https://ems.317316.xyz)
+面向集团多工厂的设备全生命周期管理平台：台账 → 点检 → 维修 → 保养 → 备件 → 知识 → 分析，并提供 **MCP-Ready 的 Agent 能力底座**。
 
-## 📄 许可证与授权
+- 后端：Go 1.24 + Gin + GORM + PostgreSQL 15 + Redis 7
+- 前端：Vue 3 + TypeScript + Vite 7；PC 用 Element Plus，手机用 Vant 4
+- 部署：Docker Compose + Nginx（单机可跑，多厂隔离内置）
+- 许可：GPL-3.0（见 [LICENSE](./LICENSE)）
 
-**Copyright © 2025 Feng-H**
-
-本项目采用 **GNU General Public License v3.0 (GPL-3.0)** 许可证开源。详见 [LICENSE](./LICENSE) 文件。
-
----
-
-## 🤖 核心能力：Agent 运维平台
-
-本项目已从传统的管理系统演进为 **Agent 能力底座**，为外部智能体提供结构化的工业领域能力。
-
-- **标准化工具集 (Tool Discovery)**: 提供 MCP 兼容的工具 Schema，支持多级 Scope 授权（读设备、写报修、读库存等），确保 Agent 按需访问。
-- **工业级安全网关**: API Key 采用 SHA-256 哈希存储，支持自定义 **Scopes 权限范围** 与 **Rate Limiting 频控**（分钟级），保障生产系统安全。
-- **工厂级多租户隔离**: 严密的权限隔离逻辑，Agent 审计与工具调用自动限定在用户所属工厂/车间范围内，防止跨工厂数据泄露。
-- **主动事件推送 (Proactive Push)**: 支持 Webhook 订阅，内置签名机制。当发生 RUL 风险预警、点检 NG 或备件低库存时，系统实时推送结构化 Payload。
-- **混合 RAG 与动态分析**: 结合专家知识库与技术手册分片，支持 **PDF 手册上传、自动文本提取与智能分片**。
-- **Text-to-SQL 受控分析**: 引入 `sql_data_analyst` 工具，支持 Agent 自主生成并执行只读 SQL，实现跨表交叉维度的数据探索与分析，同时内置安全拦截与工厂隔离机制。
+> **在线演示已下线**。此前部署的是存储模式重构前的旧构建，与当前代码不一致。需要演示环境时按 [部署手册 §11](./docs/DEPLOYMENT.md#11-演示环境内部) 从已合并的 `main` 重新构建。
 
 ---
 
-## 📊 决策支持：管理驾驶舱
+## 能做什么
 
-全新升级的统计分析系统，为管理层提供实时、精准的数据洞察：
+| 模块 | 关键能力 |
+|---|---|
+| 设备台账 | 基地/工厂/车间三级组织、设备类型、二维码、财务字段、责任维修工、封存/报废 |
+| 点检 | 类型模板、周期任务、扫码 + GPS 执行、NG **自动报修** |
+| 维修 | **七态闭环**（待派单→已派单→维修中→待测试→待审核→已审核→已关闭）、人工派单、备件成本、一键转知识库 |
+| 保养 | 一级/二级计划、按周期生成任务、现场执行、NG 自动报修 |
+| 备件 | 目录、按工厂库存、出入库流水、安全库存预警、工单消耗归集 |
+| 分析 | 管理驾驶舱：MTTR/MTBF、可用率、完成率、故障 TOP、可靠性排名、30 天趋势、多工厂筛选 |
+| 知识库 | 故障→原因→方案文章、检索、PDF 手册上传与分片、混合 RAG（专家 1.0 / 手册 0.8） |
+| AI 助手 | 多轮对话、技能 SOP、维修/保养审计、RUL/TCO/亚健康/退役评估、证据链、知识草稿审核 |
+| Agent 平台 | MCP 工具发现与调用、哈希 API Key + Scope + 频控、Webhook 事件推送、工厂级隔离 |
+| 飞书 | 每用户独立机器人、Webhook 校验、账号绑定、对话转 Agent |
 
-- **核心指标分析**: 实时监控 MTTR (平均维修时间)、MTBF (平均无故障时间) 及资产可用性评分。
-- **全工厂维度过滤**: 支持按集团、工厂、车间多级下钻分析，实时刷新关键业务指标。
-- **设备可靠性排名**: 自动生成故障 TOP10、停机损失排名及可用性黑榜，辅助决策资产更新与备件储备。
-- **任务趋势看板**: 近 30 天点检、维修、保养任务的动态趋势对比。
+## 角色
+
+`operator`(1) < `maintenance`(2) < `engineer`(3) < `supervisor`(4) < `admin`(5)
+
+等级决定能做什么，工厂归属决定能看哪些数据；`admin` 全局可见。详见 [操作手册 §1](./docs/OPERATIONS_MANUAL.md#1-系统概览)。
 
 ---
 
-## 🚀 快速部署
+## 快速开始
 
-### 1. 克隆项目
+### 方式一：Docker Compose（推荐）
 
 ```bash
-git clone https://github.com/Feng-H/EMS-Claude.git
-cd EMS-Claude
-```
+git clone https://github.com/Feng-H/EAM-Agent.git
+cd EAM-Agent
 
-### 2. 配置环境变量
-
-复制模板并生成密钥：
-
-```bash
 cp .env.example .env
-
-# 生成 JWT 密钥（必填）
+# 必改：数据库密码 + JWT 密钥
+sed -i "s/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=$(openssl rand -hex 16)/" .env
 echo "EMS_JWT_SECRET=$(openssl rand -hex 32)" >> .env
 
-# 生成数据库密码
-echo "EMS_DATABASE_PASSWORD=$(openssl rand -hex 16)" >> .env
-```
-
-编辑 `.env`，按需配置 LLM：
-
-```bash
-# LLM 智能助手配置 (默认使用 SiliconFlow/DeepSeek)
-EMS_LLM_PROVIDER=openai
-EMS_LLM_BASE_URL=https://api.siliconflow.cn/v1
-EMS_LLM_API_KEY=sk-xxxx...
-EMS_LLM_MODEL=deepseek-ai/DeepSeek-V3
-
-# 域名配置 (可选，用于生成飞书回调基地址)
-EMS_DOMAIN=ems.yourdomain.com
-```
-
-### 3. 启动服务
-
-```bash
 docker compose up -d --build
 ```
 
-首次启动会自动：
-- 创建数据库表结构
-- 填充演示数据（设备、维修工单、保养计划、知识库等）
+访问 `http://<服务器IP>:3000`，默认账号 `admin / admin123`（**上线前必须改密**）。
 
-启动后访问：`http://你的IP:3000`
+首次启动自动建表并写入演示数据：1 基地 / 1 工厂 / 2 车间 / 5 类设备 / 20+ 备件 / 100 台设备 / 15 天以上历史。
 
-默认账号：`admin` / `admin123`（首次登录需修改密码）
+### 方式二：本地开发
 
-### 4. 常用命令
+依赖 Go 1.24+、Node 20+、PostgreSQL 15、Redis 7。
 
 ```bash
-# 查看日志
-docker compose logs -f backend
+docker compose up -d postgres redis
+cd backend && go run main.go        # :8080
+cd frontend && npm install && npm run dev   # :5173
+```
 
-# 重启服务
-docker compose restart
+或直接 `./start-dev.sh`（脚本会起容器、跑后端、跑前端并写日志）。
 
-# 清空数据重新部署（会重新填充演示数据）
-docker compose down -v
-docker compose up -d --build
+### 验证
 
-# 仅更新代码重新构建
-git pull origin main
-docker compose up -d --build
+```bash
+curl -i http://localhost:3000/health
+curl -X POST http://localhost:3000/api/v1/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"admin123"}'
 ```
 
 ---
 
-## 📱 飞书机器人集成
+## 文档
 
-通过飞书机器人可以直接在飞书中与 AI 智能助手对话，查询设备状态、维修记录等。
+完整索引见 [docs/README.md](./docs/README.md)。
 
-### 配置步骤
-
-#### 第一步：创建飞书应用
-1. 登录 [飞书开放平台](https://open.feishu.cn/)
-2. 点击「创建企业自建应用」，选择「机器人」
-3. 进入「凭证与基础信息」，记录下 **App ID** 和 **App Secret**
-4. 进入「事件与回调」，在页面中找到并记录 **Verification Token** (校验令牌)
-
-#### 第二步：在 EMS 系统中预配置
-> **关键步骤**：必须先在 EMS 保存配置，飞书平台的回调地址才能验证通过。
-1. 登录 EMS 系统，进入「个人中心」或「系统设置」->「飞书集成」
-2. 填入第一步获取的 **App ID**、**App Secret** 和 **Verification Token**
-3. 如果计划使用加密，也请填入 **Encrypt Key**
-4. 点击 **「保存」**。此时系统已准备好处理飞书的验证请求。
-5. 复制页面显示的 **Webhook URL** (例如：`https://你的域名/api/v1/lark/webhook/1`)
-
-#### 第三步：配置飞书事件订阅
-1. 返回飞书开放平台 ->「事件与回调」->「事件配置」
-2. 点击「编辑」请求地址，填入上一步复制的 **Webhook URL**
-3. 点击 **「保存」**。飞书会立即发送验证挑战，由于 EMS 已提前保存配置，验证将顺利通过。
-   > **注意**：如果先在飞书保存而未在 EMS 配置，飞书会提示「挑战码验证失败」。
-
-#### 第四步：添加订阅事件
-1. 在同一页面点击「添加事件」
-2. 搜索并添加 **`im.message.receive_v1`**（接收消息）事件
-3. 如有版本管理，创建新版本并发布应用。
-
-#### 第五步：完成绑定
-1. 在手机飞书中搜索并打开你的机器人对话框。
-2. 发送任意消息，机器人会回复一个绑定链接。
-3. 点击链接并登录 EMS 账号，即可完成飞书账号与 EMS 账号的互关联。
-
-> **新功能**：
-> - **多机器人模式**：每个用户都可以配置属于自己的飞书机器人，实现私密的 AI 运维助手交互，互不干扰。
-> - **海量演示数据**：系统默认填充 100+ 台模拟设备及 15 天以上的历史点检、维修、保养记录，支持深度 AI 分析与故障预测演示。
-
-#### 第六步：开始使用
-
-绑定完成后，直接在飞书中给机器人发消息即可获得 AI 回复。机器人会先回复 "👍 收到，正在分析中..."，处理完成后发送完整分析结果。
-
-![飞书机器人对话效果](飞书机器人agent.jpeg)
-
-### 配置架构
-
-```
-用户手机飞书 -> 飞书开放平台 -> Webhook -> Nginx(前端) -> 后端 API
-                                                  -> Agent AI -> LLM -> 飞书API -> 回复用户
-```
+| 文档 | 内容 |
+|---|---|
+| [系统操作手册](./docs/OPERATIONS_MANUAL.md) | 各角色怎么用：登录、设备、点检、维修、保养、备件、驾驶舱、助手、飞书，含端到端演练与 FAQ |
+| [部署与运维](./docs/DEPLOYMENT.md) | 架构与端口、环境变量、反向代理、备份恢复、升级、排障、发布清单 |
+| [API 参考](./docs/API_REFERENCE.md) | REST 路由、认证、分页、角色要求、19 个 Agent 工具与 Scope |
+| [MCP 接入](./docs/MCP_GUIDE.md) | Claude Desktop / Cursor 等客户端的 SSE 与 stdio 接入 |
+| [Agent 集成](./docs/AGENT_INTEGRATION.md) | 工具发现、API Key 生命周期、Webhook、RAG、Skill |
+| [Agent 架构](./docs/AGENT_ARCHITECTURE.md) | 双路径运行、工具注册表、技能系统、反思学习 |
+| [GLOSSARY](./GLOSSARY.md) | 领域词汇：Base/Factory/Workshop、七态、Scope、Evidence… |
+| [已知问题](./docs/KNOWN_ISSUES.md) | 已核实但未修复的问题与验证方式 |
+| [CHANGELOG](./CHANGELOG.md) | 版本变更 |
+| [AGENTS.md](./AGENTS.md) | 开发规范、工程门禁、测试与 CI 约定 |
 
 ---
-
-## 技术栈
-
-- **后端**: Go 1.23 + Gin + GORM + PostgreSQL + Redis
-- **前端**: Vue 3 + TypeScript + Vite + Element Plus (PC) + Vant 4 (H5)
-- **Agent 协议**: 标准 JSON Schema 工具描述，MCP (Model Context Protocol) 架构兼容。
-- **AI 能力**: 深度集成 DeepSeek-V3/R1，支持预测性维护 (RUL 预测) 与故障链分析。
-- **H5 移动端**: 
-  - **全屏体验**: 独立于 PC 端的全屏移动端布局，专为现场操作优化。
-  - **闭环作业**: 扫码点检、现场报修、移动执行、实时通知。
-- **部署**: Docker + Nginx (生产级配置)
 
 ## 项目结构
 
 ```
-EMS-Claude/
-├── backend/          # Go 后端服务
-├── frontend/         # Vue3 前端应用 (PC + H5 移动端)
-├── db/               # 数据库结构参考与种子数据 (文档用)
-├── docs/             # 开发文档
-└── .env.example      # 环境变量模板
+EAM-Agent/
+├── backend/
+│   ├── api/v1/               HTTP handlers（Gin）
+│   ├── internal/
+│   │   ├── model/            30+ GORM 实体
+│   │   ├── dto/              请求/响应 DTO
+│   │   ├── service/          业务逻辑
+│   │   ├── repository/       数据访问 + 种子数据
+│   │   ├── repairflow/       七态维修状态机（唯一所有者）
+│   │   ├── authz/            多工厂授权
+│   │   ├── agent/            Agent 子系统（controller/service/analyzer/tool/policy）
+│   │   ├── mcpdispatch/      JSON-RPC / MCP 协议分发
+│   │   └── testdb/           测试用 PostgreSQL schema 隔离
+│   ├── cmd/eam-mcp/          本地 stdio MCP 桥接
+│   └── pkg/                  config / database / redis / jwt / llm / lark / qrcode / trace
+├── frontend/
+│   ├── src/api/              Axios 模块（含 workflow.ts 状态词表）
+│   ├── src/router/           PC 与 H5 两套路由 + 角色守卫
+│   ├── src/views/            PC（Element Plus）/ h5（Vant）
+│   ├── src/composables/      useRepairActions 等
+│   └── src/styles/           设计系统
+├── db/                       建表与种子 SQL（参考）
+├── docs/                     文档
+├── docker-compose.yml
+└── .env.example
 ```
 
-## 开发指引
+---
 
-详细开发规范请参阅 [AGENTS.md](./AGENTS.md)
+## 工程约定
+
+- **单一存储模式**：只有 PostgreSQL。`EMS_STORAGE_MODE=memory` 已删除，设置其它值只会警告并被忽略。
+- **单一工作流所有者**：维修状态只能经 `internal/repairflow` 流转，任何接口都不能跳步。
+- **测试跑真库**：`go test ./...` 使用真实 PostgreSQL（`internal/testdb`），不 mock、不跳过。
+- **CI 跑真提交**：GitHub Actions 启动一次性 Insta box，推送当前提交后执行 `go build/vet/test`、`npm run build`、`vue-tsc --noEmit` 与 compose 冒烟。
+- 开发门禁与命令见 [AGENTS.md](./AGENTS.md)。
+
+```bash
+# 后端
+cd backend && go test ./...
+
+# 前端
+cd frontend && npm run build && npx vue-tsc --noEmit
+```
+
+---
+
+## 安全提醒
+
+1. 修改 `admin` 默认密码；对外提供访问前删除或改密演示账号。
+2. `EMS_JWT_SECRET` 使用随机长串，且不要提交到仓库。
+3. 数据库与 Redis 不暴露公网，只开 443。
+4. API Key 使用最小 Scope + 有效期，离职人员及时停用。
+
+安全基线详见 [部署手册 §10](./docs/DEPLOYMENT.md#10-安全基线)。
+
+---
+
+## License
+
+Copyright © 2025 Feng-H · [GNU GPL v3.0](./LICENSE)
