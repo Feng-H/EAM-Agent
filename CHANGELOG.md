@@ -2,6 +2,14 @@
 
 All notable changes to EAM-Agent are documented here.
 
+## [1.2.1] - 2026-11-30
+
+### Added
+- **Analytics cache**: successful statistics GETs are cached in Redis for 30 seconds, keyed by endpoint, resolved factory scope, non-factory query parameters and a time bucket. Errors are never cached; Redis failures fall back to the database. `X-Analytics-Cache` reports HIT/MISS. Measured on the demo box: dashboard p50 180ms → 8ms on a cache hit.
+
+### Docs
+- API reference and operation manual now state the 30-second freshness window.
+
 ## [1.2.0] - 2026-11-30
 
 Architecture consolidation release: one storage path, one authorization entry, one workflow owner, one MCP protocol owner, and documentation that matches the code.
