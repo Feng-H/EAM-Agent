@@ -30,6 +30,7 @@ Architecture consolidation release: one storage path, one authorization entry, o
 - Analytics endpoints did not enforce factory permission on all paths.
 - H5 task list showed "completed"/"rejected" states the backend never had, so audited/closed orders rendered raw English.
 - CI could report green while testing a stale snapshot rather than the pushed commit.
+- Documentation: seeded accounts also require a password change on first login (model column default); the demo recipe now clears that flag for the public account.
 
 ### Security
 - API keys stored as SHA-256 hashes with per-key scopes, expiry and minute-level rate limiting.

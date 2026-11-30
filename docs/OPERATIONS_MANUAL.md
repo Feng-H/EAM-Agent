@@ -85,8 +85,9 @@ EAM-Agent 是面向集团多工厂的设备全生命周期管理平台，覆盖 
 
 ### 2.2 首次登录改密
 
-- 通过"在线申请"创建、并由管理员审批通过的账号，`must_change_password = true`，登录后会被强制跳到 `/change-password`，改完才能进系统。
-- 数据库初始化时写入的演示账号**不会**强制改密。**生产环境部署完成后，请第一时间修改 `admin` 密码。**
+- `User.MustChangePassword` 的列默认值是 `true`（见 `backend/internal/model/model.go`）。因此新建账号——包括初始化写入的演示账号——登录后都会被强制跳到 `/change-password`，改完才能进系统。
+- **生产环境部署完成后，请第一时间修改 `admin` 密码。**
+- 对外演示站点通常把公开账号的该标志清掉，否则访客一登录就被迫改掉共享密码（见 [部署手册 §11](./DEPLOYMENT.md#11-演示环境内部)）。
 
 改密入口：登录后右上角个人菜单，或直接访问 `/change-password`。新密码至少 6 位。
 
@@ -684,7 +685,7 @@ curl -X POST https://<域名>/api/v1/agent/tools/call \
 确认账号已审批通过（`approval_status = approved`）且未被停用；忘记密码需管理员重置。
 
 **Q2：登录后一直跳到改密页。**
-该账号 `must_change_password = true`（自助申请账号）。改密后正常进入。
+该账号 `must_change_password = true`（所有新建账号的默认行为）。改密后正常进入。
 
 **Q3：菜单看不到"组织管理/点检模板/保养计划"。**
 这些页面有角色限制，见 1.3 的表格；operator/maintenance 看不到。

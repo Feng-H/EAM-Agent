@@ -336,20 +336,41 @@ select username, role, approval_status from users;
 
 ## 11. 演示环境（内部）
 
-演示站不随仓库发布，需要时从 **已合并的 main** 构建。内部使用 Insta box 沙箱（与 CI 同一套环境）：
+演示站不随仓库发布，需要时从 **已合并的 main** 构建。内部使用 Insta box 沙箱（与 CI 同一套环境）。先发布端口拿到公开 URL，再按它配置域名与二维码前缀：
 
 ```bash
 instabox create --name eam-demo
 instabox push eam-demo /path/to/EAM-Agent eam-app
-instabox exec --background eam-demo -- 'cd /data/home/eam-app \
+URL=$(instabox port publish eam-demo 3000 --name demo | grep -o 'https://[^ ]*' | head -1)
+
+instabox exec --background eam-demo -- "cd /data/home/eam-app \
   && cp .env.example .env \
-  && sed -i "s/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=<pass>/" .env \
+  && sed -i 's/^EMS_BIND_HOST=.*/EMS_BIND_HOST=0.0.0.0/' .env \
+  && sed -i 's/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=<pass>/' .env \
   && echo EMS_JWT_SECRET=<secret> >> .env \
-  && docker compose up -d --build'
-instabox port publish eam-demo 3000 --name demo
+  && sed -i 's|^EMS_DOMAIN=.*|EMS_DOMAIN=${URL#https://}|' .env \
+  && sed -i 's|^EMS_APP_BASE_URL=.*|EMS_APP_BASE_URL=$URL|' .env \
+  && sed -i 's|^EMS_APP_QR_CODE_BASE_URL=.*|EMS_APP_QR_CODE_BASE_URL=$URL/equipment/|' .env \
+  && docker compose up -d --build"
 ```
 
-公开访问用 `demo_supervisor / admin123`（只读演示工厂），不要把全局 `admin` 发出去。
+`EMS_BIND_HOST=0.0.0.0` 是必需的：端口发布从沙箱外部访问 3000，绑到 `127.0.0.1` 会连不上。
+
+**公开账号要清掉首登改密标志**：`User.MustChangePassword` 默认为 `true`，访客一登录就会被迫改掉共享密码。种子完成后执行：
+
+```bash
+instabox exec eam-demo -- 'cd /data/home/eam-app && docker compose exec -T postgres psql -U ems -d ems_db -c "UPDATE users SET must_change_password=false, first_login=false WHERE username IN ('"'"'demo_supervisor'"'"','"'"'admin'"'"','"'"'operator_1'"'"','"'"'maint_1'"'"','"'"'eng_1'"'"');"'
+```
+
+验证：
+
+```bash
+curl -fsS $URL/health
+curl -fsS -X POST $URL/api/v1/auth/login -H 'Content-Type: application/json' \
+  -d '{"username":"demo_supervisor","password":"admin123"}' | jq '.user_info'
+```
+
+公开访问用 `demo_supervisor / admin123`（只读演示工厂），不要把全局 `admin` 发出去。沙箱是临时环境，密码泄露后重建即可。
 
 > 免费沙箱闲置 30 分钟自动挂起，需要 `instabox wake eam-demo`。
 

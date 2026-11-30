@@ -10,7 +10,7 @@
 | 4 | 前端 Nginx `client_max_body_size` 为 10 MB | 超过 10 MB 的 PDF 手册上传返回 413 | `grep client_max_body_size frontend/nginx.conf` |
 | 5 | `backend/ems-api` 是一个 42 MB 的已跟踪编译产物；Makefile 实际输出到 `bin/ems-api` | 仓库体积虚增，且该二进制不是任何构建脚本的产物 | `git ls-files -s backend/ems-api` |
 | 6 | `docs/AGENT_INTEGRATION.md` 中部分示例（工具清单、目录结构）是节选，完整清单以代码与 [API 参考](./API_REFERENCE.md#12-agent-工具mcp-ready) 为准 | 文档可能与代码不完全同步 | 见 `backend/internal/agent/service/agent.go` 的 `toolRegistry.Register` |
-| 7 | 演示账号 `admin / admin123` 等由种子程序创建，`must_change_password` 为 false | 演示环境对外暴露时有弱口令风险，部署时必须改密或删除演示账号 | `backend/internal/repository/seeder.go` 的 `findOrCreateUser` |
+| 7 | 种子账号和自助申请账号的 `must_change_password` 默认是 `true`（模型列默认值）；公开演示若不处理，访客首次登录会被强制改掉共享密码 | 演示环境需在种子后显式清标志（见 [部署手册 §11](./DEPLOYMENT.md#11-演示环境内部)）；生产环境应保留并要求改密 | `grep -n 'MustChangePassword' backend/internal/model/model.go` |
 
 ## 处理建议
 
