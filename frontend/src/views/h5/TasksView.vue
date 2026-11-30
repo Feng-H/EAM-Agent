@@ -144,6 +144,8 @@ import { showToast } from 'vant'
 import { inspectionTaskApi, type InspectionTask } from '@/api/inspection'
 import { maintenanceApi, type MaintenanceTask } from '@/api/maintenance'
 import { repairOrderApi, type RepairOrder } from '@/api/repair'
+import { statusVantType as repairStatusVantType, statusText as repairStatusText,
+         priorityVantType, priorityText } from '@/api/workflow'
 import MobileHeader from '@/components/mobile/MobileHeader.vue'
 
 const router = useRouter()
@@ -181,47 +183,12 @@ const getTaskStatusText = (status: string) => {
   return texts[status] || status
 }
 
-const getOrderStatusType = (status: string) => {
-  const types: Record<string, any> = {
-    pending: 'primary',
-    assigned: 'primary',
-    in_progress: 'warning',
-    testing: 'success',
-    completed: 'success',
-    rejected: 'danger'
-  }
-  return types[status] || 'default'
-}
-
-const getOrderStatusText = (status: string) => {
-  const texts: Record<string, string> = {
-    pending: '待处理',
-    assigned: '已指派',
-    in_progress: '维修中',
-    testing: '待确认',
-    completed: '已完成',
-    rejected: '已驳回'
-  }
-  return texts[status] || status
-}
-
-const getPriorityText = (priority: number) => {
-  const texts: Record<number, string> = {
-    1: '高',
-    2: '中',
-    3: '低'
-  }
-  return texts[priority] || '未知'
-}
-
-const getPriorityType = (priority: number) => {
-  const types: Record<number, any> = {
-    1: 'danger',
-    2: 'warning',
-    3: 'primary'
-  }
-  return types[priority] || 'default'
-}
+// 工单状态/优先级词汇来自共享 module（api/workflow.ts），
+// 与 PC 端 api/repair.ts 完全同源，不会再漂移。
+const getOrderStatusType = (status: string) => repairStatusVantType(status)
+const getOrderStatusText = (status: string) => repairStatusText(status)
+const getPriorityText = (priority: number) => priorityText(priority)
+const getPriorityType = (priority: number) => priorityVantType(priority)
 
 const formatTime = (dateStr: string) => {
   const date = new Date(dateStr)

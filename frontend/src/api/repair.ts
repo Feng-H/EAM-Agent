@@ -1,4 +1,6 @@
 import request from './request'
+import { statusText as sharedStatusText, statusType as sharedStatusType,
+         priorityText as sharedPriorityText, priorityType as sharedPriorityType } from './workflow'
 
 // Types
 export type RepairStatus = 'pending' | 'assigned' | 'in_progress' | 'testing' | 'confirmed' | 'audited' | 'closed'
@@ -152,51 +154,15 @@ export const repairOrderApi = {
   getStatistics: () => request.get<RepairStatistics>('/repair/statistics'),
 }
 
-// Helper functions
-export const getRepairStatusText = (status: RepairStatus): string => {
-  const map: Record<RepairStatus, string> = {
-    pending: '待派单',
-    assigned: '已派单',
-    in_progress: '维修中',
-    testing: '待测试',
-    confirmed: '待审核',
-    audited: '已审核',
-    closed: '已关闭',
-  }
-  return map[status] || status
-}
-
-export const getRepairStatusType = (status: RepairStatus): string => {
-  const map: Record<RepairStatus, string> = {
-    pending: 'info',
-    assigned: 'primary',
-    in_progress: 'warning',
-    testing: 'warning',
-    confirmed: 'success',
-    audited: 'success',
-    closed: 'info',
-  }
-  return map[status] || 'info'
-}
-
-export const getPriorityText = (priority: number): string => {
-  const map: Record<number, string> = {
-    1: '高',
-    2: '中',
-    3: '低',
-  }
-  return map[priority] || '中'
-}
-
-export const getPriorityType = (priority: number): string => {
-  const map: Record<number, string> = {
-    1: 'danger',
-    2: 'warning',
-    3: 'info',
-  }
-  return map[priority] || 'info'
-}
+// Helper functions delegate to the shared workflow vocabulary (api/workflow.ts)
+// so PC and H5 render identical status/priority words from one source.
+export const getRepairStatusText = (status: RepairStatus): string => sharedStatusText(status)
+export const getRepairStatusType = (status: RepairStatus): string => sharedStatusType(status)
+export const getPriorityText = (priority: number): string => sharedPriorityText(priority)
+export const getPriorityType = (priority: number): string => sharedPriorityType(priority)
 
 // Alias exports for backward compatibility
 export const getStatusType = getRepairStatusType
 export const getStatusText = getRepairStatusText
+
+export { statusText, statusVantType, priorityVantType } from './workflow'
