@@ -6,7 +6,7 @@ server:
     - "http://localhost:3000"
 
 storage:
-  mode: memory # 使用内存模式，无需数据库
+  mode: database # 单一存储模式：仅 PostgreSQL（memory 模式已移除，见 T01）
 
 database:
   host: localhost
