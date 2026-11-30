@@ -78,6 +78,10 @@ func runDatabaseMode() {
 		}
 	}
 
+	// Indexes the analytics queries rely on. Applied from code because the
+	// script that held them (scripts/migrations) was never run by anything.
+	database.EnsureIndexes(db)
+
 	// Initialize middleware with DB
 	middleware.Init(db)
 
