@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/agent/repository"
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/model"
 	internalRepo "github.com/ems/backend/internal/repository"
 	"sort"
@@ -29,10 +30,8 @@ func (t *RetrievalTool) GetEquipmentProfile(id uint, user model.User) (map[strin
 	if err != nil { return nil, err }
 	
 	// Permission check
-	if user.Role != "admin" && user.FactoryID != nil {
-		if e.Workshop.FactoryID != *user.FactoryID {
-			return nil, fmt.Errorf("access denied: equipment belongs to another factory")
-		}
+	if e.Workshop != nil && !authz.CanAccessFactory(user, e.Workshop.FactoryID) {
+		return nil, fmt.Errorf("access denied: equipment belongs to another factory")
 	}
 
 	res := map[string]interface{}{

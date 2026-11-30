@@ -93,6 +93,15 @@ func runDatabaseMode() {
 	v1.InitManual()
 	v1.InitLark(database.GetDB())
 
+	// Backfill multi-factory grants from the legacy single factory_id column, so
+	// authorization keeps working for rows created before multi-factory access.
+	// Runs after the handler init above, which is what calls repository.Init.
+	if created, err := repository.NewUserFactoryRepository().BackfillFromPrimaryFactory(db); err != nil {
+		log.Printf("Warning: factory grant backfill failed: %v", err)
+	} else if created > 0 {
+		log.Printf("Backfilled %d user factory grants", created)
+	}
+
 	// 补种演示数据 (Milestone: Data Parity)
 	if err := repository.SeedDatabase(database.GetDB()); err != nil {
 		log.Printf("Warning: Seeding failed: %v", err)
@@ -181,6 +190,7 @@ func setupDatabaseRoutes(router *gin.Engine) {
 					usersAdmin.GET("/applications", v1.GetPendingApplications)
 					usersAdmin.PUT("/:id", v1.UpdateUser)
 					usersAdmin.PUT("/:id/approve", v1.ApproveApplication)
+					usersAdmin.PUT("/:id/factories", v1.SetUserFactories)
 				}
 			}
 

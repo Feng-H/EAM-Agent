@@ -3,6 +3,7 @@ package policy
 import (
 	"fmt"
 
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/repository"
 )
@@ -10,7 +11,8 @@ import (
 type AgentContext struct {
 	UserID     uint
 	Role       string
-	FactoryID  *uint
+	FactoryID  *uint  // primary factory (kept for single-factory call sites)
+	FactoryIDs []uint // every factory this user may see; empty = unrestricted
 	WorkshopID *uint
 	Language   string
 }
@@ -43,7 +45,8 @@ func (s *PolicyService) DeriveAgentContext(userID uint, role string, language st
 	}
 
 	ctx.FactoryID = user.FactoryID
-	
+	ctx.FactoryIDs = authz.FactoryIDs(*user)
+
 	return ctx, nil
 }
 

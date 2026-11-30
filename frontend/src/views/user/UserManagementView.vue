@@ -134,6 +134,26 @@
             <el-option label="操作工" value="operator" />
           </el-select>
         </el-form-item>
+        <el-form-item label="工厂权限">
+          <el-select
+            v-model="selectedFactoryIds"
+            multiple
+            filterable
+            :disabled="isAdminRole"
+            placeholder="不选则按主工厂授权"
+            style="width: 100%;"
+          >
+            <el-option
+              v-for="f in factories"
+              :key="f.id"
+              :label="`${f.name}（${f.code}）`"
+              :value="f.id"
+            />
+          </el-select>
+          <div class="form-hint">
+            {{ isAdminRole ? '管理员可见全部工厂，无需授权' : '可多选；未授权任何工厂的用户看不到任何工厂数据' }}
+          </div>
+        </el-form-item>
         <el-form-item label="电话" prop="phone">
           <el-input v-model="formData.phone" placeholder="请输入电话" />
         </el-form-item>
@@ -152,6 +172,7 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 import { userApi, type User, type CreateUserRequest, type UpdateUserRequest } from '@/api/user'
+import { equipmentApi } from '@/api/equipment'
 
 const users = ref<User[]>([])
 const pendingUsers = ref<User[]>([])
@@ -162,6 +183,22 @@ const submitting = ref(false)
 const formRef = ref<FormInstance>()
 
 const currentUser = ref<User | null>(null)
+
+// 多工厂权限：一个用户可被授予多个工厂
+interface FactoryOption { id: number; name: string; code: string }
+const factories = ref<FactoryOption[]>([])
+const selectedFactoryIds = ref<number[]>([])
+
+async function loadFactories() {
+  try {
+    const res = await equipmentApi.getFactories()
+    factories.value = (res as unknown as FactoryOption[]) ?? []
+  } catch {
+    factories.value = []
+  }
+}
+
+const isAdminRole = computed(() => formData.role === 'admin')
 
 const formData = reactive<CreateUserRequest & { phone?: string }>({
   username: '',
@@ -262,6 +299,7 @@ function openCreateDialog() {
     role: '',
     phone: '',
   })
+  selectedFactoryIds.value = []
   dialogVisible.value = true
 }
 
@@ -275,6 +313,11 @@ function openEditDialog(user: User) {
     role: user.role,
     phone: user.phone,
   })
+  // Seed from the explicit grants, falling back to the primary factory so the
+  // dialog shows the effective scope rather than an empty box.
+  selectedFactoryIds.value = user.factory_ids?.length
+    ? [...user.factory_ids]
+    : (user.factory_id ? [user.factory_id] : [])
   dialogVisible.value = true
 }
 
@@ -293,6 +336,9 @@ async function handleSubmit() {
           phone: formData.phone,
         }
         await userApi.updateUser(currentUser.value.id, updateData)
+        if (!isAdminRole.value) {
+          await userApi.setUserFactories(currentUser.value.id, selectedFactoryIds.value)
+        }
         ElMessage.success('用户更新成功')
       } else {
         await userApi.createUser(formData)
@@ -359,6 +405,7 @@ async function handleToggleActive(user: User) {
 
 onMounted(() => {
   loadUsers()
+  loadFactories()
 })
 </script>
 

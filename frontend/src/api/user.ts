@@ -10,6 +10,7 @@ export interface User {
   approval_status: string
   must_change_password: boolean
   factory_id?: number
+  factory_ids?: number[]
   created_at: string
 }
 
@@ -50,4 +51,8 @@ export const userApi = {
 
   // 审核用户申请
   approveApplication: (id: number, data: ApproveUserRequest) => request.put<{ message: string }>(`/users/${id}/approve`, data),
+
+  // 设置用户的工厂权限集合（多工厂）
+  setUserFactories: (id: number, factoryIds: number[]) =>
+    request.put<{ message: string; factory_ids: number[] }>(`/users/${id}/factories`, { factory_ids: factoryIds }),
 }
