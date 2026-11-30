@@ -30,13 +30,13 @@ func GetDashboardOverview(c *gin.Context) {
 		return
 	}
 
-	overview, err := analyticsService.GetDashboardOverview(scope)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, overview)
+	analyticsCached(c, "dashboard", scope, func() (int, interface{}) {
+		overview, err := analyticsService.GetDashboardOverview(scope)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, overview
+	})
 }
 
 // GetMTTRMTBF returns MTTR and MTBF statistics
@@ -49,13 +49,13 @@ func GetMTTRMTBF(c *gin.Context) {
 		return
 	}
 
-	mttrMtbf, err := analyticsService.GetMTTRMTBF(scope)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, mttrMtbf)
+	analyticsCached(c, "mttr-mtbf", scope, func() (int, interface{}) {
+		mttrMtbf, err := analyticsService.GetMTTRMTBF(scope)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, mttrMtbf
+	})
 }
 // GetTrendData returns trend data
 // @Summary Get trend data
@@ -76,13 +76,13 @@ func GetTrendData(c *gin.Context) {
 		endDate = time.Now().Format("2006-01-02")
 	}
 
-	trends, err := analyticsService.GetTrendData(startDate, endDate, scope)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, trends)
+	analyticsCached(c, "trends", scope, func() (int, interface{}) {
+		trends, err := analyticsService.GetTrendData(startDate, endDate, scope)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, trends
+	})
 }
 
 // GetMTBFRanking returns MTBF ranking
@@ -101,13 +101,13 @@ func GetMTBFRanking(c *gin.Context) {
 		return
 	}
 
-	ranking, err := analyticsService.GetMTBFRanking(limit, scope)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, ranking)
+	analyticsCached(c, "ranking-mtbf", scope, func() (int, interface{}) {
+		ranking, err := analyticsService.GetMTBFRanking(limit, scope)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, ranking
+	})
 }
 
 // GetDowntimeRanking returns downtime ranking
@@ -126,13 +126,13 @@ func GetDowntimeRanking(c *gin.Context) {
 		return
 	}
 
-	ranking, err := analyticsService.GetDowntimeRanking(limit, scope)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, ranking)
+	analyticsCached(c, "ranking-downtime", scope, func() (int, interface{}) {
+		ranking, err := analyticsService.GetDowntimeRanking(limit, scope)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, ranking
+	})
 }
 
 // GetPerformanceRanking returns performance ranking
@@ -151,13 +151,13 @@ func GetPerformanceRanking(c *gin.Context) {
 		return
 	}
 
-	ranking, err := analyticsService.GetPerformanceRanking(limit, scope)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, ranking)
+	analyticsCached(c, "ranking-performance", scope, func() (int, interface{}) {
+		ranking, err := analyticsService.GetPerformanceRanking(limit, scope)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, ranking
+	})
 }
 
 // GetFailureAnalysis returns failure analysis
@@ -172,13 +172,13 @@ func GetFailureAnalysis(c *gin.Context) {
 		}
 	}
 
-	analysis, err := analyticsService.GetFailureAnalysis(limit)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, analysis)
+	analyticsCached(c, "failures", nil, func() (int, interface{}) {
+		analysis, err := analyticsService.GetFailureAnalysis(limit)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, analysis
+	})
 }
 
 // GetTopFailureEquipment returns equipment with most failures
@@ -193,13 +193,13 @@ func GetTopFailureEquipment(c *gin.Context) {
 		}
 	}
 
-	equipment, err := analyticsService.GetTopFailureEquipment(limit)
-	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
-	}
-
-	c.JSON(http.StatusOK, equipment)
+	analyticsCached(c, "top-failures", nil, func() (int, interface{}) {
+		equipment, err := analyticsService.GetTopFailureEquipment(limit)
+		if err != nil {
+			return http.StatusInternalServerError, gin.H{"error": err.Error()}
+		}
+		return http.StatusOK, equipment
+	})
 }
 
 // analyticsScope resolves the factory filter for an analytics request.
