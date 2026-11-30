@@ -47,7 +47,6 @@ services:
       - .env
     environment:
       EMS_SERVER_MODE: release
-      EMS_STORAGE_MODE: database
       EMS_DATABASE_HOST: postgres
       EMS_DATABASE_PORT: 5432
       EMS_DATABASE_USER: ems

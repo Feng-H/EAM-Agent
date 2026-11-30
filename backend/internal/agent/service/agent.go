@@ -17,7 +17,6 @@ import (
 	internalRepo "github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/pkg/config"
 	"github.com/ems/backend/pkg/database"
-	"github.com/ems/backend/pkg/memory"
 	"github.com/ems/backend/pkg/llm"
 
 	"github.com/ems/backend/pkg/trace"
@@ -47,12 +46,7 @@ type AgentService struct {
 }
 
 func NewAgentService() *AgentService {
-	var repo repository.IAgentRepository
-	if config.Cfg.Storage.Mode == "memory" {
-		repo = repository.NewMemoryAgentRepository()
-	} else {
-		repo = repository.NewDBAgentRepository(database.GetDB())
-	}
+	repo := repository.NewDBAgentRepository(database.GetDB())
 	
 	retrievalTool := tool.NewRetrievalTool(repo)
 	maintenanceTool := tool.NewMaintenanceTool()
@@ -368,30 +362,6 @@ func (s *AgentService) handleGetEquipmentFinancials(user model.User, args map[st
 		id = uint(v)
 	} else if v, ok := args["equipment_id"].(int); ok {
 		id = uint(v)
-	}
-
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		equipment := store.FindEquipment(id)
-		if equipment == nil {
-			return nil, fmt.Errorf("equipment not found")
-		}
-
-		// Permission check
-		if user.Role != model.RoleAdmin && user.FactoryID != nil {
-			workshop, ok := store.Workshops[equipment.WorkshopID]
-			if !ok || workshop.FactoryID != *user.FactoryID {
-				return nil, fmt.Errorf("permission denied")
-			}
-		}
-
-		return map[string]interface{}{
-			"purchase_price":     equipment.PurchasePrice,
-			"scrap_value":        equipment.ScrapValue,
-			"hourly_loss":        equipment.HourlyLoss,
-			"purchase_date":      equipment.PurchaseDate,
-			"service_life_years": equipment.ServiceLifeYears,
-		}, nil
 	}
 
 	repo := internalRepo.NewEquipmentRepo()
@@ -1012,10 +982,6 @@ func (s *AgentService) ListConversations(userID uint, limit int) ([]dto.Conversa
 }
 
 func (s *AgentService) extractEquipmentID(message string, user model.User) uint {
-	if config.Cfg.Storage.Mode == "memory" {
-		return 1 // Fallback for memory mode demo
-	}
-	
 	var equipments []model.Equipment
 	// Load all equipment for context matching. In a real system, use semantic search or NER.
 	// Filter by factory at query level for efficiency

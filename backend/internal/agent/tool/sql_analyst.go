@@ -6,7 +6,6 @@ import (
 	"strings"
 
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/config"
 	"github.com/ems/backend/pkg/database"
 )
 
@@ -71,11 +70,6 @@ func (t *SQLAnalystTool) ExecuteQuery(query string, user model.User) (interface{
 		return nil, fmt.Errorf("安全拒绝：禁止查询系统核心认证或凭据表")
 	}
 
-	// 5. 存储模式判断
-	if config.Cfg.Storage.Mode == "memory" {
-		return t.executeInMemory(trimmed, user)
-	}
-
 	return t.executeInDB(trimmed, user)
 }
 
@@ -104,10 +98,6 @@ func (t *SQLAnalystTool) executeInDB(query string, user model.User) (interface{}
 	}
 
 	return rows, nil
-}
-
-func (t *SQLAnalystTool) executeInMemory(query string, user model.User) (interface{}, error) {
-	return nil, fmt.Errorf("数据分析工具目前仅在数据库模式下可用，请切换至生产数据库环境")
 }
 
 func (t *SQLAnalystTool) isRowAuthorized(row map[string]interface{}, user model.User) bool {

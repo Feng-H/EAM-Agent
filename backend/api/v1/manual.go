@@ -8,7 +8,6 @@ import (
 
 	agentRepo "github.com/ems/backend/internal/agent/repository"
 	"github.com/ems/backend/internal/service"
-	"github.com/ems/backend/pkg/config"
 	"github.com/ems/backend/pkg/database"
 	"github.com/gin-gonic/gin"
 )
@@ -18,12 +17,7 @@ var (
 )
 
 func InitManual() {
-	var repo agentRepo.IAgentRepository
-	if config.Cfg.Storage.Mode == "memory" {
-		repo = agentRepo.NewMemoryAgentRepository()
-	} else {
-		repo = agentRepo.NewDBAgentRepository(database.GetDB())
-	}
+	repo := agentRepo.NewDBAgentRepository(database.GetDB())
 	manualService = service.NewManualService(repo)
 }
 

@@ -14,7 +14,6 @@ import (
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/service"
 	"github.com/ems/backend/pkg/config"
-	"github.com/ems/backend/pkg/memory"
 	"github.com/gin-gonic/gin"
 	"gorm.io/gorm"
 )
@@ -38,19 +37,9 @@ func GetLarkConfig(c *gin.Context) {
 	}
 
 	var user model.User
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		u := store.FindUser(userID)
-		if u == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
-			return
-		}
-		user = *u
-	} else {
-		if err := db.First(&user, userID).Error; err != nil {
-			c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get user"})
-			return
-		}
+	if err := db.First(&user, userID).Error; err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": "Failed to get user"})
+		return
 	}
 
 	appID, token := "", ""
@@ -88,23 +77,6 @@ func UpdateLarkConfig(c *gin.Context) {
 	var req dto.LarkConfigReq
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
-		return
-	}
-
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		u := store.FindUser(userID)
-		if u == nil {
-			c.JSON(http.StatusNotFound, gin.H{"error": "User not found"})
-			return
-		}
-
-		if req.AppID != "" { u.LarkAppID = &req.AppID }
-		if req.AppSecret != "" { u.LarkAppSecret = &req.AppSecret }
-		if req.VerificationToken != "" { u.LarkVerificationToken = &req.VerificationToken }
-		if req.EncryptKey != "" { u.LarkEncryptKey = &req.EncryptKey }
-		
-		c.JSON(http.StatusOK, gin.H{"message": "success"})
 		return
 	}
 
@@ -184,12 +156,7 @@ func LarkWebhook(c *gin.Context) {
 	if userIDStr != "" {
 		// Use ID from URL if present
 		userID, _ := strconv.ParseUint(userIDStr, 10, 64)
-		if config.Cfg.Storage.Mode == "memory" {
-			u := memory.GetStore().FindUser(uint(userID))
-			if u != nil { user = *u } else { err = fmt.Errorf("user not found") }
-		} else {
-			err = db.First(&user, userID).Error
-		}
+		err = db.First(&user, userID).Error
 	} else {
 		// Try to match by AppID from headers/body
 		appID := req.Header.AppID
@@ -201,17 +168,7 @@ func LarkWebhook(c *gin.Context) {
 		}
 
 		if appID != "" {
-			if config.Cfg.Storage.Mode == "memory" {
-				found := false
-				for _, u := range memory.GetStore().Users {
-					if u.LarkAppID != nil && *u.LarkAppID == appID {
-						user = *u; found = true; break
-					}
-				}
-				if !found { err = fmt.Errorf("no user configured with app_id: %s", appID) }
-			} else {
-				err = db.Where("lark_app_id = ?", appID).First(&user).Error
-			}
+			err = db.Where("lark_app_id = ?", appID).First(&user).Error
 		} else {
 			err = fmt.Errorf("missing app_id in request and no user_id in URL")
 		}
@@ -314,20 +271,6 @@ func BindLark(c *gin.Context) {
 	}
 
 	fmt.Printf("[BindLark] User %d attempting to bind OpenID: %s\n", userID, req.OpenID)
-
-	if config.Cfg.Storage.Mode == "memory" {
-		store := memory.GetStore()
-		u := store.FindUser(userID)
-		if u == nil {
-			fmt.Printf("[BindLark] User %d not found in memory store\n", userID)
-			c.JSON(http.StatusNotFound, gin.H{"error": "User not found in memory store"})
-			return
-		}
-		u.LarkOpenID = &req.OpenID
-		fmt.Printf("[BindLark] User %d bound successfully (Memory Mode)\n", userID)
-		c.JSON(http.StatusOK, gin.H{"message": "Lark account bound successfully"})
-		return
-	}
 
 	if larkService == nil {
 		fmt.Printf("[BindLark] larkService is nil! Ensure InitLark was called.\n")
