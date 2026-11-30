@@ -16,6 +16,18 @@ func TestValidate_RejectsPlaceholderInRelease(t *testing.T) {
 	}
 }
 
+func TestValidate_RejectsRemovedMemoryMode(t *testing.T) {
+	Cfg = &Config{
+		Server:  ServerConfig{Mode: "release"},
+		JWT:     JWTConfig{Secret: "my-strong-random-secret-key-123456"},
+		Storage: StorageConfig{Mode: "memory"},
+	}
+	err := Validate()
+	if err == nil {
+		t.Error("expected error for removed memory storage mode, got nil")
+	}
+}
+
 func TestValidate_AllowsCustomSecret(t *testing.T) {
 	Cfg = &Config{
 		Server: ServerConfig{Mode: "release"},
