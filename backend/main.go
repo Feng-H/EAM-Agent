@@ -49,8 +49,6 @@ func main() {
 		log.Fatalf("Config validation failed: %v", err)
 	}
 
-	log.Println("Starting EMS in DATABASE mode (single storage mode)")
-
 	runDatabaseMode()
 }
 
