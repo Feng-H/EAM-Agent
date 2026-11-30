@@ -345,10 +345,15 @@ func ListWorkshops(c *gin.Context) {
 
 	resp := make([]dto.WorkshopResponse, len(workshops))
 	for i, w := range workshops {
+		// ListByFactoryID does not preload Factory; never dereference it blindly.
+		factoryName := ""
+		if w.Factory != nil {
+			factoryName = w.Factory.Name
+		}
 		resp[i] = dto.WorkshopResponse{
 			ID:          w.ID,
 			FactoryID:   w.FactoryID,
-			FactoryName: w.Factory.Name,
+			FactoryName: factoryName,
 			Code:        w.Code,
 			Name:        w.Name,
 			CreatedAt:   w.CreatedAt,
