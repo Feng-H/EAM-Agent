@@ -223,6 +223,8 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				equipAdmin.Use(middleware.RequireRole("admin", "supervisor", "engineer"))
 				{
 					equipAdmin.POST("/types", v1.CreateEquipmentType)
+					equipAdmin.PUT("/types/:id", v1.UpdateEquipmentType)
+					equipAdmin.DELETE("/types/:id", v1.DeleteEquipmentType)
 					equipAdmin.POST("", v1.CreateEquipment)
 					equipAdmin.PUT("/:id", v1.UpdateEquipment)
 					equipAdmin.DELETE("/:id", v1.DeleteEquipment)
