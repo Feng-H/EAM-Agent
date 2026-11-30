@@ -1,0 +1,157 @@
+name: CI (InstaBox)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  ci:
+    runs-on: ubuntu-latest
+    env:
+      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
+      BOX_DIR: /data/home/app
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Install InstaBox CLI
+        run: |
+          curl -fsSL https://instabox.sh/install.sh | sh
+          echo "$HOME/.local/bin" >> $GITHUB_PATH
+
+      - name: Quota Guard (Clean Stale CI Sandboxes)
+        run: |
+          STALE_BOXES=$(instabox ls --json 2>/dev/null | jq -r '.[].name // empty' | grep '^eam-ci-' || true)
+          for box in $STALE_BOXES; do
+            echo "Reclaiming stale CI sandbox: $box"
+            instabox rm "$box" --yes || true
+          done
+
+      - name: Launch Sandbox (with Quota Contention Retry)
+        run: |
+          BOX_NAME="eam-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          echo "BOX_NAME=$BOX_NAME" >> $GITHUB_ENV
+          CREATED=0
+          for attempt in $(seq 1 6); do
+            echo "Attempt $attempt/6: creating $BOX_NAME..."
+            if instabox create --name "$BOX_NAME" --delete-after 45m; then
+              CREATED=1
+              break
+            fi
+            echo "Quota busy; retrying in 15s..."
+            sleep 15
+          done
+          [ "$CREATED" -eq 1 ] || { echo "Failed to create sandbox after 6 attempts."; exit 1; }
+
+      # Push the checked-out commit itself. The previous workflow ran whatever
+      # was baked into a snapshot (cd /data/home/EMS), so a green check proved
+      # nothing about the branch under test.
+      - name: Push Source Into Sandbox
+        run: |
+          instabox exec "$BOX_NAME" -- "rm -rf $BOX_DIR && mkdir -p $BOX_DIR"
+          instabox push "$BOX_NAME" . "$BOX_DIR"
+          instabox exec "$BOX_NAME" -- "ls $BOX_DIR/backend/go.mod $BOX_DIR/frontend/package.json"
+
+      - name: Backend — build, vet, test on PostgreSQL
+        run: |
+          instabox exec --background "$BOX_NAME" -- "
+            set -e
+            docker rm -f ems-test-pg >/dev/null 2>&1 || true
+            docker run -d --name ems-test-pg -p 5432:5432 \
+              -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 -e POSTGRES_DB=ems_test \
+              postgres:15-alpine >/dev/null
+            for i in \$(seq 1 90); do
+              if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then
+                exec 3<&- 3>&-; echo \"postgres ready after \${i}s\"; break
+              fi
+              sleep 1
+            done
+            cd $BOX_DIR/backend
+            go build ./...
+            go vet ./...
+            EMS_TEST_DATABASE_DSN='host=127.0.0.1 port=5432 user=ems password=ems123 dbname=ems_test sslmode=disable TimeZone=UTC' \
+              go test ./... -count=1
+          " > /tmp/boxjob.txt 2>&1
+          JOB=$(head -1 /tmp/boxjob.txt)
+          echo "backend job: $JOB"
+          instabox jobs wait "$BOX_NAME" "$JOB"
+          instabox jobs logs "$BOX_NAME" "$JOB"
+
+      - name: Frontend — build and type-check
+        run: |
+          instabox exec --background "$BOX_NAME" -- "
+            set -e
+            cd $BOX_DIR/frontend
+            npm ci --no-audit --no-fund
+            npm run build
+            npx vue-tsc --noEmit
+          " > /tmp/boxjob.txt 2>&1
+          JOB=$(head -1 /tmp/boxjob.txt)
+          echo "frontend job: $JOB"
+          instabox jobs wait "$BOX_NAME" "$JOB"
+          instabox jobs logs "$BOX_NAME" "$JOB"
+
+      # Container path stays covered: the image, the compose wiring and the
+      # real HTTP surface, not just `go test`.
+      - name: Backend Container Smoke (compose)
+        run: |
+          instabox exec "$BOX_NAME" -- "
+            set -e
+            cd $BOX_DIR
+            cp .env.example .env
+            sed -i 's/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=ci-pass/' .env
+            echo 'EMS_JWT_SECRET=ci-secret-not-for-production' >> .env
+            docker compose up -d postgres redis backend
+            for i in \$(seq 1 90); do
+              code=\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/health || true)
+              [ \"\$code\" = '200' ] && { echo \"backend healthy after \${i}s\"; break; }
+              sleep 2
+            done
+            curl -fsS http://127.0.0.1:9000/health
+            echo
+            STATUS=\$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:9000/api/v1/auth/login \
+              -H 'Content-Type: application/json' \
+              -d '{\"username\":\"ci_probe\",\"password\":\"wrong_pass\"}')
+            if [ \"\$STATUS\" != '401' ]; then
+              echo \"expected 401 from login against a live DB, got \$STATUS\"
+              docker compose logs backend --tail 40
+              exit 1
+            fi
+            echo 'login → 401 against PostgreSQL: OK'
+          "
+
+      - name: Teardown Sandbox
+        if: always()
+        run: |
+          if [ -n "$BOX_NAME" ]; then
+            instabox rm "$BOX_NAME" --yes || true
+          fi
+
+      - name: Notify Failure to Discord
+        if: failure()
+        env:
+          DISCORD_WEBHOOK_URL: ${{ secrets.DISCORD_WEBHOOK_URL }}
+        run: |
+          if [ -n "$DISCORD_WEBHOOK_URL" ]; then
+            curl -s -H "Content-Type: application/json" -X POST -d '{
+              "embeds": [{
+                "title": "🚨 EAM-Agent CI 失败",
+                "color": 15158332,
+                "description": "InstaBox 云端 CI（后端测试 / 前端构建 / 容器冒烟）未通过。",
+                "fields": [
+                  {"name": "分支", "value": "'"${GITHUB_REF_NAME}"'", "inline": true},
+                  {"name": "提交", "value": "'"${GITHUB_SHA:0:7}"'", "inline": true},
+                  {"name": "触发者", "value": "'"${GITHUB_ACTOR}"'", "inline": true},
+                  {"name": "Run 详情", "value": "[点击查看 GitHub Actions 完整日志]('"${GITHUB_SERVER_URL}"'/'"${GITHUB_REPOSITORY}"'/actions/runs/'"${GITHUB_RUN_ID}"')"}
+                ],
+                "footer": {"text": "可直接在 Discord 回复「自动修复 CI」让 Hermes 介入排查"}
+              }]
+            }' "$DISCORD_WEBHOOK_URL" || true
+          fi
