@@ -315,3 +315,14 @@ BEGIN
 
   RAISE NOTICE 'Excavator demo seeded: factory %, workshops 6, equipment 35, parts 15', v_fac;
 END $$;
+
+-- Floor-plan coordinates for the production layout board.
+-- Idempotent and safe to run on an already seeded demo.
+UPDATE equipment e
+SET position_x = 60 + ((p.rn - 1) % 5) * 150,
+    position_y = 60 + ((p.rn - 1) / 5) * 110
+FROM (
+  SELECT id, row_number() OVER (PARTITION BY workshop_id ORDER BY code) AS rn
+  FROM equipment WHERE qr_code LIKE 'EXC-%'
+) p
+WHERE e.id = p.id;

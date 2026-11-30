@@ -398,6 +398,8 @@ func (s *EquipmentService) Create(req *CreateEquipmentRequest) (*model.Equipment
 		PurchaseDate:           req.PurchaseDate,
 		Status:                 req.Status,
 		DedicatedMaintenanceID:  req.DedicatedMaintenanceID,
+		PositionX:              req.PositionX,
+		PositionY:              req.PositionY,
 	}
 
 	if equipment.Status == "" {
@@ -483,6 +485,8 @@ func (s *EquipmentService) Update(id uint, req *UpdateEquipmentRequest) (*model.
 	equipment.PurchaseDate = req.PurchaseDate
 	equipment.Status = req.Status
 	equipment.DedicatedMaintenanceID = req.DedicatedMaintenanceID
+	equipment.PositionX = req.PositionX
+	equipment.PositionY = req.PositionY
 
 	if err := s.repo.Update(equipment); err != nil {
 		return nil, err
@@ -578,6 +582,8 @@ type CreateEquipmentRequest struct {
 	PurchaseDate          *time.Time `json:"purchase_date"`
 	Status                string     `json:"status"`
 	DedicatedMaintenanceID *uint      `json:"dedicated_maintenance_id"`
+	PositionX             float64    `json:"position_x"`
+	PositionY             float64    `json:"position_y"`
 }
 
 type UpdateEquipmentRequest struct {
@@ -589,6 +595,8 @@ type UpdateEquipmentRequest struct {
 	PurchaseDate          *time.Time `json:"purchase_date"`
 	Status                string     `json:"status"`
 	DedicatedMaintenanceID *uint      `json:"dedicated_maintenance_id"`
+	PositionX             float64    `json:"position_x"`
+	PositionY             float64    `json:"position_y"`
 }
 
 type EquipmentFilter struct {

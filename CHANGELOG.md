@@ -2,6 +2,12 @@
 
 All notable changes to EAM-Agent are documented here.
 
+## [1.2.3] - 2026-11-30
+
+### Added
+- Workshop floor-plan board (`/layout`): equipment placement by workshop with live status colours, filter by factory, detail popover, and drag-to-reposition saved as `position_x`/`position_y` (admin/engineer).
+- Excavator demo positions for all 35 production-line devices.
+
 ## [1.2.2] - 2026-11-30
 
 ### Fixed
