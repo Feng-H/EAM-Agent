@@ -185,4 +185,4 @@ EMS-Claude/
 
 ## 开发指引
 
-详细开发规范请参阅 [CLAUDE.md](./CLAUDE.md)
+详细开发规范请参阅 [AGENTS.md](./AGENTS.md)
