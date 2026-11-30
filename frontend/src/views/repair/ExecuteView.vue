@@ -245,7 +245,7 @@ import {
   type UpdateRepairRequest,
   type ConfirmRepairRequest
 } from '@/api/repair'
-import { sparePartApi } from '@/api/sparepart'
+import { useRepairActions } from '@/composables/useRepairActions'
 import { useAuthStore } from '@/stores/auth'
 import MobileHeader from '@/components/mobile/MobileHeader.vue'
 import SparePartSelector from '@/components/sparepart/SparePartSelector.vue'
@@ -270,7 +270,7 @@ const router = useRouter()
 const authStore = useAuthStore()
 
 const loading = ref(true)
-const updating = ref(false)
+const { processing: updating, start: startAction, update: updateAction } = useRepairActions()
 const order = ref<RepairOrder | null>(null)
 const showRejectDialog = ref(false)
 const showFaultImageViewer = ref(false)
@@ -337,17 +337,7 @@ const startRepair = async () => {
   if (!order.value) return
 
   try {
-    let latitude: number | undefined
-    let longitude: number | undefined
-    try {
-      const position = await getCurrentPosition()
-      latitude = position.coords.latitude
-      longitude = position.coords.longitude
-    } catch {
-      // GPS获取失败
-    }
-
-    await repairOrderApi.startRepair(order.value.id, { latitude, longitude })
+    await startAction(order.value.id, { gps: true })
     showToast('已开始维修')
     loadOrder()
   } catch (error: any) {
@@ -370,31 +360,17 @@ const updateRepair = async (nextStatus: string) => {
     return
   }
 
-  updating.value = true
   try {
-    // 先记录备件消耗
-    if (selectedSpareParts.value.length > 0) {
-      for (const part of selectedSpareParts.value) {
-        await sparePartApi.createConsumption({
-          spare_part_id: part.id,
-          quantity: part.quantity,
-          order_id: order.value.id
-        })
-      }
-    }
-
-    // 然后更新维修工单
-    await repairOrderApi.updateRepair(order.value.id, {
+    // 备件消耗与工单更新的编排沉到 useRepairActions
+    await updateAction(order.value.id, {
       ...updateForm,
       photos: repairPhotos.value,
       next_status: nextStatus
-    })
+    }, selectedSpareParts.value)
     showToast('操作成功')
     loadOrder()
   } catch (error: any) {
     showToast(error.message || '操作失败')
-  } finally {
-    updating.value = false
   }
 }
 
@@ -419,18 +395,6 @@ const confirmRepair = async (accepted: boolean) => {
   }
 }
 
-const getCurrentPosition = (): Promise<GeolocationPosition> => {
-  return new Promise((resolve, reject) => {
-    if (!navigator.geolocation) {
-      reject(new Error('设备不支持定位'))
-      return
-    }
-    navigator.geolocation.getCurrentPosition(resolve, reject, {
-      enableHighAccuracy: true,
-      timeout: 10000
-    })
-  })
-}
 
 const onRepairPhotoRead = (file: any) => {
   repairPhotos.value.push(file.content)
