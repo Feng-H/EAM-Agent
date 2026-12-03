@@ -18,19 +18,21 @@ type BaseResponse struct {
 }
 
 type FactoryRequest struct {
-	BaseID uint   `json:"base_id" binding:"required"`
-	Code   string `json:"code" binding:"required"`
-	Name   string `json:"name" binding:"required"`
+	BaseID            uint   `json:"base_id" binding:"required"`
+	Code              string `json:"code" binding:"required"`
+	Name              string `json:"name" binding:"required"`
+	AutoAssignEnabled *bool  `json:"auto_assign_enabled"`
 }
 
 type FactoryResponse struct {
-	ID        uint      `json:"id"`
-	BaseID    uint      `json:"base_id"`
-	BaseName  string    `json:"base_name,omitempty"`
-	Code      string    `json:"code"`
-	Name      string    `json:"name"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	ID                uint      `json:"id"`
+	BaseID            uint      `json:"base_id"`
+	BaseName          string    `json:"base_name,omitempty"`
+	Code              string    `json:"code"`
+	Name              string    `json:"name"`
+	AutoAssignEnabled bool      `json:"auto_assign_enabled"`
+	CreatedAt         time.Time `json:"created_at"`
+	UpdatedAt         time.Time `json:"updated_at"`
 }
 
 type WorkshopRequest struct {

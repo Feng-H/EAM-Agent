@@ -561,11 +561,15 @@ func orderToResponse(order *model.RepairOrder) dto.RepairOrderResponse {
 		Priority:         order.Priority,
 		Photos:           order.Photos,
 		Solution:         order.Solution,
-		CreatedAt:        order.CreatedAt,
-		StartedAt:        order.StartedAt,
-		CompletedAt:      order.CompletedAt,
-		ConfirmedAt:      order.ConfirmedAt,
-		AuditedAt:        order.AuditedAt,
+		CreatedAt:          order.CreatedAt,
+		StartedAt:          order.StartedAt,
+		CompletedAt:        order.CompletedAt,
+		ConfirmedAt:        order.ConfirmedAt,
+		AuditedAt:          order.AuditedAt,
+		ResponseDeadline:   order.ResponseDeadline,
+		ResolutionDeadline: order.ResolutionDeadline,
+		SLABreachedAt:      order.SLABreachedAt,
+		EscalationLevel:    order.EscalationLevel,
 	}
 
 	if order.CostDetail != nil {

@@ -102,7 +102,7 @@ func NewFactoryService() *FactoryService {
 	}
 }
 
-func (s *FactoryService) Create(baseID uint, code, name string) (*model.Factory, error) {
+func (s *FactoryService) Create(baseID uint, code, name string, autoAssignEnabled *bool) (*model.Factory, error) {
 	// Verify base exists
 	if _, err := s.baseRepo.GetByID(baseID); err != nil {
 		return nil, ErrNotFound
@@ -117,6 +117,9 @@ func (s *FactoryService) Create(baseID uint, code, name string) (*model.Factory,
 		BaseID: baseID,
 		Code:   code,
 		Name:   name,
+	}
+	if autoAssignEnabled != nil {
+		factory.AutoAssignEnabled = *autoAssignEnabled
 	}
 
 	if err := s.repo.Create(factory); err != nil {
@@ -138,7 +141,7 @@ func (s *FactoryService) ListByBaseID(baseID uint) ([]model.Factory, error) {
 	return s.repo.ListByBaseID(baseID)
 }
 
-func (s *FactoryService) Update(id uint, baseID uint, code, name string) (*model.Factory, error) {
+func (s *FactoryService) Update(id uint, baseID uint, code, name string, autoAssignEnabled *bool) (*model.Factory, error) {
 	factory, err := s.repo.GetByID(id)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -162,6 +165,9 @@ func (s *FactoryService) Update(id uint, baseID uint, code, name string) (*model
 	factory.BaseID = baseID
 	factory.Code = code
 	factory.Name = name
+	if autoAssignEnabled != nil {
+		factory.AutoAssignEnabled = *autoAssignEnabled
+	}
 
 	if err := s.repo.Update(factory); err != nil {
 		return nil, err

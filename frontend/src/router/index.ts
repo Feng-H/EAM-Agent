@@ -58,6 +58,11 @@ const routes: RouteRecordRaw[] = [
         component: () => import('@/views/h5/KnowledgeView.vue'),
       },
       {
+        path: 'notifications',
+        name: 'H5Notifications',
+        component: () => import('@/views/h5/NotificationsView.vue'),
+      },
+      {
         path: 'profile',
         name: 'H5Profile',
         component: () => import('@/views/h5/ProfileView.vue'),
@@ -258,6 +263,9 @@ router.beforeEach((to, from, next) => {
       '/spareparts': '/h5/spareparts',
       '/knowledge': '/h5/knowledge',
       '/inspection/tasks': '/h5/tasks',
+      '/repair/orders': '/h5/repair/execute',
+      '/agent/assistant': '/h5',
+      '/agent': '/h5',
       '/analytics': '/h5/analytics',
     }
     

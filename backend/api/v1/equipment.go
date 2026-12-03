@@ -210,13 +210,14 @@ func ListFactories(c *gin.Context) {
 	resp := make([]dto.FactoryResponse, len(factories))
 	for i, f := range factories {
 		resp[i] = dto.FactoryResponse{
-			ID:        f.ID,
-			BaseID:    f.BaseID,
-			BaseName:  f.Base.Name,
-			Code:      f.Code,
-			Name:      f.Name,
-			CreatedAt: f.CreatedAt,
-			UpdatedAt: f.UpdatedAt,
+			ID:                f.ID,
+			BaseID:            f.BaseID,
+			BaseName:          f.Base.Name,
+			Code:              f.Code,
+			Name:              f.Name,
+			AutoAssignEnabled: f.AutoAssignEnabled,
+			CreatedAt:         f.CreatedAt,
+			UpdatedAt:         f.UpdatedAt,
 		}
 	}
 
@@ -245,19 +246,20 @@ func CreateFactory(c *gin.Context) {
 		return
 	}
 
-	factory, err := factoryService.Create(req.BaseID, req.Code, req.Name)
+	factory, err := factoryService.Create(req.BaseID, req.Code, req.Name, req.AutoAssignEnabled)
 	if err != nil {
 		handleServiceError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusCreated, dto.FactoryResponse{
-		ID:        factory.ID,
-		BaseID:    factory.BaseID,
-		Code:      factory.Code,
-		Name:      factory.Name,
-		CreatedAt: factory.CreatedAt,
-		UpdatedAt: factory.UpdatedAt,
+		ID:                factory.ID,
+		BaseID:            factory.BaseID,
+		Code:              factory.Code,
+		Name:              factory.Name,
+		AutoAssignEnabled: factory.AutoAssignEnabled,
+		CreatedAt:         factory.CreatedAt,
+		UpdatedAt:         factory.UpdatedAt,
 	})
 }
 
@@ -283,19 +285,20 @@ func UpdateFactory(c *gin.Context) {
 		return
 	}
 
-	factory, err := factoryService.Update(uint(id), req.BaseID, req.Code, req.Name)
+	factory, err := factoryService.Update(uint(id), req.BaseID, req.Code, req.Name, req.AutoAssignEnabled)
 	if err != nil {
 		handleServiceError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, dto.FactoryResponse{
-		ID:        factory.ID,
-		BaseID:    factory.BaseID,
-		Code:      factory.Code,
-		Name:      factory.Name,
-		CreatedAt: factory.CreatedAt,
-		UpdatedAt: factory.UpdatedAt,
+		ID:                factory.ID,
+		BaseID:            factory.BaseID,
+		Code:              factory.Code,
+		Name:              factory.Name,
+		AutoAssignEnabled: factory.AutoAssignEnabled,
+		CreatedAt:         factory.CreatedAt,
+		UpdatedAt:         factory.UpdatedAt,
 	})
 }
 

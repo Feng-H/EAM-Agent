@@ -442,7 +442,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { ElMessageBox } from 'element-plus'
 import { userApi } from '@/api/user'
-import { notificationApi, type NotificationItem } from '@/api/notification'
+import { notificationApi, resolveNotificationLink, type NotificationItem } from '@/api/notification'
 
 const router = useRouter()
 const route = useRoute()
@@ -515,7 +515,7 @@ async function handleOpenNotif(item: NotificationItem) {
   }
   if (item.link) {
     notifDrawerOpen.value = false
-    router.push(item.link)
+    router.push(resolveNotificationLink(item.link, false))
   }
 }
 

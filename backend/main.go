@@ -542,7 +542,7 @@ func wireProposalExecutor(agentSvc *agentService.AgentService) {
 		case model.RoleOperator:
 			roles = append(roles, model.RoleEngineer, model.RoleMaintenance, model.RoleOperator)
 		}
-		notifSvc.NotifyFactoryRole(factoryID, roles, title, summary, "agent_proposal", "agent_proposal", proposalID, "/agent")
+		notifSvc.NotifyFactoryRole(factoryID, roles, title, summary, "agent_proposal", "agent_proposal", proposalID, "/agent/assistant")
 	})
 
 	agentService.SetProposalExecutor(func(actionType, payloadJSON string, confirmer model.User, proposerUserID uint, proposalID uint) (string, error) {
