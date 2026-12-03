@@ -583,6 +583,47 @@ func GetInspectionStatistics(c *gin.Context) {
 	})
 }
 
+// GenerateInspectionTasks generates inspection tasks for selected equipment.
+func GenerateInspectionTasks(c *gin.Context) {
+	userID, exists := middleware.GetUserID(c)
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
+	var req dto.GenerateTasksRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	date, err := time.Parse("2006-01-02", req.Date)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid date format, expected YYYY-MM-DD"})
+		return
+	}
+	for _, eqID := range req.EquipmentIDs {
+		if !checkEquipmentFactoryAccess(c, eqID) {
+			return
+		}
+	}
+	result, err := inspectionTaskService.GenerateTasks(userID, &service.GenerateTasksRequest{
+		EquipmentIDs: req.EquipmentIDs,
+		Date:         date,
+	})
+	if err != nil {
+		handleInspectionServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, dto.GenerateTasksResponse{
+		CreatedCount: result.CreatedCount,
+		TaskIDs:      result.TaskIDs,
+		Errors:       result.Errors,
+	})
+}
+
 // =====================================================
 // Helper Functions
 // =====================================================

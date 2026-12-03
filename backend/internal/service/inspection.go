@@ -192,9 +192,12 @@ type CreateTaskRequest struct {
 
 func (s *InspectionTaskService) CreateTask(req *CreateTaskRequest) (*model.InspectionTask, error) {
 	// Verify equipment exists
-	_, err := s.equipRepo.GetByID(req.EquipmentID)
+	equip, err := s.equipRepo.GetByID(req.EquipmentID)
 	if err != nil {
 		return nil, ErrNotFound
+	}
+	if isEquipmentBlockedForWorkflow(equip) {
+		return nil, errors.New("equipment is mothballed or scrapped")
 	}
 
 	// Verify template exists
@@ -291,6 +294,9 @@ func (s *InspectionTaskService) StartInspection(userID uint, req *StartInspectio
 
 	if equipment.ID != req.EquipmentID {
 		return nil, nil, ErrInvalidQRCode
+	}
+	if isEquipmentBlockedForWorkflow(equipment) {
+		return nil, nil, errors.New("equipment is mothballed or scrapped")
 	}
 
 	// Get today's task for this equipment
@@ -429,31 +435,23 @@ func (s *InspectionTaskService) CompleteInspection(
 			}
 		}
 
-		order := &model.RepairOrder{
+		if _, err := NewRepairOrderService().CreateOrder(&CreateOrderRequest{
 			EquipmentID:      task.EquipmentID,
 			FaultDescription: faultDesc,
 			FaultCode:        "INSPECTION_NG",
 			Photos:           ngPhotos,
 			Priority:         2, // Medium
 			ReporterID:       userID,
-			Status:           model.RepairPending,
-		}
-
-		if err := s.repairRepo.Create(order); err == nil {
-			// Update equipment status
-			if equip, err := s.equipRepo.GetByID(task.EquipmentID); err == nil {
-				equip.Status = "maintenance"
-				s.equipRepo.Update(equip)
+		}); err == nil {
+			if equip, err := s.equipRepo.GetByID(task.EquipmentID); err == nil && equip.Workshop != nil && equip.Workshop.FactoryID > 0 {
+				NewNotificationService().NotifyFactoryRole(
+					equip.Workshop.FactoryID,
+					[]model.UserRole{model.RoleEngineer, model.RoleSupervisor},
+					"点检异常 (NG) 自动报修",
+					fmt.Sprintf("设备【%s】点检发现 %d 项异常，已自动创建维修工单。", equip.Name, len(ngItemIDs)),
+					"ng_inspection", "equipment", equip.ID, "/repair/orders",
+				)
 			}
-
-			// Create log
-			log := &model.RepairLog{
-				OrderID: order.ID,
-				UserID:  userID,
-				Action:  "created",
-				Content: "通过点检 NG 自动创建",
-			}
-			s.logRepo.Create(log)
 		}
 	}
 

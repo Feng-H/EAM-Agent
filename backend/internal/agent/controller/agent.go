@@ -4,6 +4,7 @@ import (
 	"log"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/agent/service"
@@ -22,6 +23,10 @@ func NewAgentController() *AgentController {
 	return &AgentController{
 		agentService: service.NewAgentService(),
 	}
+}
+
+func (ctrl *AgentController) Service() *service.AgentService {
+	return ctrl.agentService
 }
 
 // requireAuth extracts user ID and role, aborts with 401 if missing.
@@ -676,6 +681,17 @@ func (ctrl *AgentController) ListProposals(c *gin.Context) {
 	c.JSON(http.StatusOK, gin.H{"items": items})
 }
 
+func proposalErrorStatus(err error) int {
+	msg := err.Error()
+	if strings.HasPrefix(msg, "FORBIDDEN_SCOPE:") || strings.HasPrefix(msg, "FORBIDDEN_ROLE:") {
+		return http.StatusForbidden
+	}
+	if msg == "proposal not found" {
+		return http.StatusNotFound
+	}
+	return http.StatusBadRequest
+}
+
 func (ctrl *AgentController) CreateProposal(c *gin.Context) {
 	user, ok := ctrl.resolveProposalUser(c)
 	if !ok {
@@ -696,7 +712,7 @@ func (ctrl *AgentController) CreateProposal(c *gin.Context) {
 	}
 	p, err := ctrl.agentService.CreateProposal(user, req.FactoryID, req.ActionType, req.Title, req.Summary, req.Payload, req.EvidenceIDs, req.RequiredRole)
 	if err != nil {
-		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		c.JSON(proposalErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusCreated, p)
@@ -714,7 +730,7 @@ func (ctrl *AgentController) ConfirmProposal(c *gin.Context) {
 	}
 	p, err := ctrl.agentService.ConfirmProposal(uint(id), user)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(proposalErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, p)
@@ -732,7 +748,7 @@ func (ctrl *AgentController) RejectProposal(c *gin.Context) {
 	}
 	p, err := ctrl.agentService.RejectProposal(uint(id), user)
 	if err != nil {
-		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		c.JSON(proposalErrorStatus(err), gin.H{"error": err.Error()})
 		return
 	}
 	c.JSON(http.StatusOK, p)

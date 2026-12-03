@@ -53,10 +53,13 @@ func (t *MaintenanceTool) GetRecentTasksByEquipment(equipmentID uint, limit int,
 }
 
 func (t *MaintenanceTool) GetTasksByFilter(filter repository.MaintenanceTaskFilter, user model.User) ([]model.MaintenanceTask, int64, error) {
-	// Restrict to the caller's factory scope; a single-factory user keeps the
-	// existing single-value filter, a multi-factory user filters by set.
-	if ids := authz.FactoryIDs(user); len(ids) == 1 {
-		filter.FactoryID = ids[0]
+	scope := authz.Resolve(user)
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			filter.FactoryScope = repository.FactoryScope{}
+		} else {
+			filter.FactoryScope = repository.FactoryScope(scope.FactoryIDs)
+		}
 	}
 
 	return t.taskRepo.List(filter)

@@ -3,7 +3,6 @@ package service
 import (
 	"fmt"
 	"strings"
-	"time"
 
 	"github.com/ems/backend/internal/agent/dto"
 	"github.com/ems/backend/internal/authz"
@@ -65,47 +64,53 @@ func (s *AgentService) handleGetSparePartInventory(user model.User, args map[str
 	return inventories, err
 }
 
-func (s *AgentService) handleReportRepair(user model.User, args map[string]interface{}) (interface{}, error) {
-	var equipID uint
-	if v, ok := args["equipment_id"].(float64); ok {
-		equipID = uint(v)
-	} else if v, ok := args["equipment_id"].(int); ok {
-		equipID = uint(v)
+func parseUintArg(args map[string]interface{}, key string) uint {
+	if v, ok := args[key].(float64); ok && v > 0 {
+		return uint(v)
 	}
+	if v, ok := args[key].(int); ok && v > 0 {
+		return uint(v)
+	}
+	return 0
+}
+
+func (s *AgentService) handleReportRepair(user model.User, args map[string]interface{}) (interface{}, error) {
+	equipID := parseUintArg(args, "equipment_id")
 	desc, _ := args["fault_description"].(string)
+	if equipID == 0 || strings.TrimSpace(desc) == "" {
+		return nil, fmt.Errorf("equipment_id and fault_description are required")
+	}
 	priority := 2
-	if p, ok := args["priority"].(float64); ok {
+	if p, ok := args["priority"].(float64); ok && p > 0 {
 		priority = int(p)
 	}
 
-	db := database.GetDB()
+	db := agentDB()
 	var equipment model.Equipment
-	if err := db.Joins("JOIN workshops ON workshops.id = equipment.workshop_id").First(&equipment, equipID).Error; err != nil {
+	if err := db.Preload("Workshop").First(&equipment, equipID).Error; err != nil {
 		return nil, fmt.Errorf("equipment not found")
 	}
-	{
-		var workshop model.Workshop
-		db.First(&workshop, equipment.WorkshopID)
-		if !authz.CanAccessFactory(user, workshop.FactoryID) {
-			return nil, fmt.Errorf("permission denied: equipment belongs to another factory")
-		}
+	if equipment.Workshop == nil || !authz.CanAccessFactory(user, equipment.Workshop.FactoryID) {
+		return nil, fmt.Errorf("permission denied: equipment belongs to another factory")
+	}
+	if equipment.LifecyclePhase == "mothballed" || equipment.LifecyclePhase == "scrapped" || equipment.Status == "scrapped" {
+		return nil, fmt.Errorf("equipment is mothballed or scrapped")
+	}
+	if defaultReportRepairCreator == nil {
+		return nil, fmt.Errorf("report repair creator not configured")
 	}
 
-	order := model.RepairOrder{
-		EquipmentID: equipID, FaultDescription: desc, Priority: priority,
-		Status: model.RepairPending, ReporterID: user.ID,
-	}
-	if err := db.Create(&order).Error; err != nil {
+	order, err := defaultReportRepairCreator(equipID, desc, priority, user.ID)
+	if err != nil {
 		return nil, err
 	}
-	db.Model(&model.Equipment{}).Where("id = ?", equipID).Update("status", "maintenance")
-	db.Create(&model.RepairLog{
-		OrderID: order.ID,
-		UserID:  user.ID,
-		Action:  "created",
-		Content: "创建维修工单",
-	})
-	return fmt.Sprintf("Repair order #%d created successfully", order.ID), nil
+	return map[string]interface{}{
+		"order_id":            order.ID,
+		"status":              order.Status,
+		"response_deadline":   order.ResponseDeadline,
+		"resolution_deadline": order.ResolutionDeadline,
+		"message":             fmt.Sprintf("Repair order #%d created successfully", order.ID),
+	}, nil
 }
 
 func (s *AgentService) handleGetEquipmentFinancials(user model.User, args map[string]interface{}) (interface{}, error) {
@@ -235,100 +240,125 @@ func (s *AgentService) handleEvaluateRetirement(user model.User, args map[string
 	return s.predictiveAnalyzer.EvaluateRetirement(id, user)
 }
 
-func (s *AgentService) handleUpdateRepairProgress(user model.User, args map[string]interface{}) (interface{}, error) {
-	var orderID uint
-	if v, ok := args["order_id"].(float64); ok {
-		orderID = uint(v)
-	} else if v, ok := args["order_id"].(int); ok {
-		orderID = uint(v)
+func (s *AgentService) handleAssignRepair(user model.User, args map[string]interface{}) (interface{}, error) {
+	orderID := parseUintArg(args, "order_id")
+	assignTo := parseUintArg(args, "assign_to")
+	if orderID == 0 || assignTo == 0 {
+		return nil, fmt.Errorf("order_id and assign_to are required")
 	}
+
+	db := agentDB()
+	var order model.RepairOrder
+	if err := db.Preload("Equipment.Workshop").First(&order, orderID).Error; err != nil {
+		return nil, fmt.Errorf("repair order #%d not found", orderID)
+	}
+	if order.Equipment == nil || order.Equipment.Workshop == nil || !authz.CanAccessFactory(user, order.Equipment.Workshop.FactoryID) {
+		return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
+	}
+	if _, err := repairflow.Next(order.Status, model.RepairAssigned); err != nil {
+		return nil, err
+	}
+
+	proposal, err := s.CreateProposal(
+		user,
+		order.Equipment.Workshop.FactoryID,
+		"assign_repair",
+		fmt.Sprintf("指派维修工单 #%d", orderID),
+		fmt.Sprintf("拟将工单 #%d 指派给维修工 #%d，等待授权人员确认。", orderID, assignTo),
+		map[string]interface{}{"order_id": orderID, "assign_to": assignTo},
+		[]string{fmt.Sprintf("repair_order:%d", orderID)},
+		"",
+	)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]interface{}{
+		"status":      "pending_confirmation",
+		"proposal_id": proposal.ID,
+		"action_type": proposal.ActionType,
+		"expires_at":  proposal.ExpiresAt,
+		"message":     fmt.Sprintf("Proposal #%d created for assigning repair order #%d; awaiting confirmation.", proposal.ID, orderID),
+	}, nil
+}
+
+func (s *AgentService) handleUpdateRepairProgress(user model.User, args map[string]interface{}) (interface{}, error) {
+	orderID := parseUintArg(args, "order_id")
 	note, _ := args["progress_note"].(string)
 	if orderID == 0 || strings.TrimSpace(note) == "" {
 		return nil, fmt.Errorf("order_id and progress_note are required")
 	}
 
-	db := database.GetDB()
+	db := agentDB()
 	var order model.RepairOrder
 	if err := db.Preload("Equipment.Workshop").First(&order, orderID).Error; err != nil {
 		return nil, fmt.Errorf("repair order #%d not found", orderID)
 	}
-
 	if order.Equipment == nil || order.Equipment.Workshop == nil || !authz.CanAccessFactory(user, order.Equipment.Workshop.FactoryID) {
 		return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
 	}
 
-	logEntry := model.RepairLog{
-		OrderID: orderID,
-		UserID:  user.ID,
-		Action:  "agent_progress_update",
-		Content: note,
+	proposal, err := s.CreateProposal(
+		user,
+		order.Equipment.Workshop.FactoryID,
+		"update_repair_progress",
+		fmt.Sprintf("更新维修工单 #%d 进度", orderID),
+		note,
+		map[string]interface{}{"order_id": orderID, "progress_note": note},
+		[]string{fmt.Sprintf("repair_order:%d", orderID)},
+		"",
+	)
+	if err != nil {
+		return nil, err
 	}
-	if err := db.Create(&logEntry).Error; err != nil {
-		return nil, fmt.Errorf("failed to append repair log: %w", err)
-	}
-
-	if order.Status == model.RepairAssigned {
-		tr := repairflow.MustNext(order.Status, model.RepairInProgress)
-		repairflow.Apply(&order, tr, time.Now())
-		if err := db.Save(&order).Error; err != nil {
-			return nil, fmt.Errorf("failed to advance repair order status: %w", err)
-		}
-	}
-
-	return fmt.Sprintf("Progress note recorded on repair order #%d successfully", orderID), nil
+	return map[string]interface{}{
+		"status":      "pending_confirmation",
+		"proposal_id": proposal.ID,
+		"action_type": proposal.ActionType,
+		"expires_at":  proposal.ExpiresAt,
+		"message":     fmt.Sprintf("Proposal #%d created for updating repair order #%d progress; awaiting confirmation.", proposal.ID, orderID),
+	}, nil
 }
 
 func (s *AgentService) handleCloseRepairOrder(user model.User, args map[string]interface{}) (interface{}, error) {
-	var orderID uint
-	if v, ok := args["order_id"].(float64); ok {
-		orderID = uint(v)
-	} else if v, ok := args["order_id"].(int); ok {
-		orderID = uint(v)
-	}
+	orderID := parseUintArg(args, "order_id")
 	solution, _ := args["solution"].(string)
 	faultReason, _ := args["fault_reason"].(string)
 	if orderID == 0 || strings.TrimSpace(solution) == "" {
 		return nil, fmt.Errorf("order_id and solution are required")
 	}
 
-	db := database.GetDB()
+	db := agentDB()
 	var order model.RepairOrder
 	if err := db.Preload("Equipment.Workshop").First(&order, orderID).Error; err != nil {
 		return nil, fmt.Errorf("repair order #%d not found", orderID)
 	}
-
 	if order.Equipment == nil || order.Equipment.Workshop == nil || !authz.CanAccessFactory(user, order.Equipment.Workshop.FactoryID) {
 		return nil, fmt.Errorf("permission denied: repair order belongs to another factory")
 	}
+	if order.Status != model.RepairConfirmed {
+		if _, err := repairflow.Next(order.Status, model.RepairClosed); err != nil {
+			return nil, err
+		}
+	}
 
-	// Close through the workflow module: the agent must not skip
-	// testing -> confirmed -> audited, and equipment status must return to
-	// running like any other close. Illegal from the current state -> error.
-	tr, err := repairflow.Next(order.Status, model.RepairClosed)
+	proposal, err := s.CreateProposal(
+		user,
+		order.Equipment.Workshop.FactoryID,
+		"close_repair_order",
+		fmt.Sprintf("审核关闭维修工单 #%d", orderID),
+		fmt.Sprintf("拟关闭工单 #%d，解决方案：%s", orderID, solution),
+		map[string]interface{}{"order_id": orderID, "solution": solution, "fault_reason": faultReason},
+		[]string{fmt.Sprintf("repair_order:%d", orderID)},
+		"",
+	)
 	if err != nil {
 		return nil, err
 	}
-
-	now := time.Now()
-	repairflow.Apply(&order, tr, now)
-	order.Solution = solution
-	if faultReason != "" {
-		order.FaultCode = faultReason
-	}
-
-	if err := db.Save(&order).Error; err != nil {
-		return nil, fmt.Errorf("failed to update order: %w", err)
-	}
-	if tr.EquipmentBackToRunning {
-		db.Model(&model.Equipment{}).Where("id = ?", order.EquipmentID).Update("status", "running")
-	}
-
-	db.Create(&model.RepairLog{
-		OrderID: orderID,
-		UserID:  user.ID,
-		Action:  tr.Action,
-		Content: fmt.Sprintf("%s (Closed by Agent: %s)", tr.Content, solution),
-	})
-
-	return fmt.Sprintf("Repair order #%d closed successfully", orderID), nil
+	return map[string]interface{}{
+		"status":      "pending_confirmation",
+		"proposal_id": proposal.ID,
+		"action_type": proposal.ActionType,
+		"expires_at":  proposal.ExpiresAt,
+		"message":     fmt.Sprintf("Proposal #%d created for closing repair order #%d; awaiting confirmation.", proposal.ID, orderID),
+	}, nil
 }

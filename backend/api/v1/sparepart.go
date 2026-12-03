@@ -4,6 +4,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/repository"
@@ -81,7 +82,7 @@ func ListSpareParts(c *gin.Context) {
 // @Tags spareparts
 // @Router /spareparts [post]
 func CreateSparePart(c *gin.Context) {
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
 		return
 	}
@@ -90,6 +91,13 @@ func CreateSparePart(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if req.FactoryID != nil {
+		u, ok := currentUser(c)
+		if !ok || !authz.Resolve(u).Allows(*req.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权在其他工厂创建备件档案"})
+			return
+		}
 	}
 
 	part, err := sparePartService.CreatePart(
@@ -121,7 +129,7 @@ func CreateSparePart(c *gin.Context) {
 // @Tags spareparts
 // @Router /spareparts/:id [put]
 func UpdateSparePart(c *gin.Context) {
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
 		return
 	}
@@ -136,6 +144,13 @@ func UpdateSparePart(c *gin.Context) {
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
+	}
+	if req.FactoryID != nil {
+		u, ok := currentUser(c)
+		if !ok || !authz.Resolve(u).Allows(*req.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权操作其他工厂备件"})
+			return
+		}
 	}
 
 	if err := sparePartService.UpdatePart(uint(id), req.Code, req.Name, req.Specification, req.Unit, req.FactoryID, req.SafetyStock); err != nil {
@@ -242,7 +257,7 @@ func StockIn(c *gin.Context) {
 		return
 	}
 
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
 		return
 	}
@@ -252,9 +267,17 @@ func StockIn(c *gin.Context) {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	if !authz.Resolve(u).Allows(req.FactoryID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作其他工厂入库"})
+		return
+	}
 
 	if err := sparePartService.StockIn(req.SparePartID, req.FactoryID, req.Quantity, req.Remark, userID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		handleServiceError(c, err)
 		return
 	}
 
@@ -271,15 +294,27 @@ func StockOut(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" && role != "maintenance" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 
 	var req dto.StockOutRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	if !authz.Resolve(u).Allows(req.FactoryID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作其他工厂备件出库"})
+		return
+	}
 
 	if err := sparePartService.StockOut(req.SparePartID, req.FactoryID, req.Quantity, req.OrderID, req.TaskID, req.Remark, userID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		handleServiceError(c, err)
 		return
 	}
 
@@ -384,15 +419,27 @@ func CreateConsumption(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" && role != "maintenance" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 
 	var req dto.CreateConsumptionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	if !authz.Resolve(u).Allows(req.FactoryID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权登记其他工厂备件消耗"})
+		return
+	}
 
-	if err := sparePartService.RecordConsumption(req.SparePartID, req.Quantity, req.OrderID, req.TaskID, userID, req.Remark); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+	if err := sparePartService.RecordConsumption(req.SparePartID, req.FactoryID, req.Quantity, req.OrderID, req.TaskID, userID, req.Remark); err != nil {
+		handleServiceError(c, err)
 		return
 	}
 

@@ -13,7 +13,6 @@ import (
 
 	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/model"
-	"github.com/ems/backend/pkg/database"
 	"github.com/ems/backend/pkg/llm"
 )
 
@@ -25,7 +24,7 @@ func (s *AgentService) Subscribe(userID uint, pushType string, enabled bool, sco
 	scopeJSON, _ := json.Marshal(scope)
 
 	// Check if already exists
-	db := database.GetDB()
+	db := agentDB()
 	var sub model.AgentPushSubscription
 	err := db.Where("user_id = ? AND push_type = ?", userID, pushType).First(&sub).Error
 
@@ -49,16 +48,42 @@ func (s *AgentService) Subscribe(userID uint, pushType string, enabled bool, sco
 }
 
 func (s *AgentService) ListSubscriptions(userID uint) ([]model.AgentPushSubscription, error) {
-	db := database.GetDB()
+	db := agentDB()
 	var subs []model.AgentPushSubscription
 	err := db.Where("user_id = ?", userID).Find(&subs).Error
 	return subs, err
 }
 
+func extractUintValue(v interface{}) uint {
+	switch val := v.(type) {
+	case uint:
+		return val
+	case int:
+		if val > 0 {
+			return uint(val)
+		}
+	case int64:
+		if val > 0 {
+			return uint(val)
+		}
+	case float64:
+		if val > 0 {
+			return uint(val)
+		}
+	}
+	return 0
+}
+
+type outboundEventMessage struct {
+	Title     string
+	Summary   string
+	RiskLevel string
+}
+
 func (s *AgentService) NotifyEvent(eventType string, targetID uint, context map[string]interface{}) {
-	db := database.GetDB()
+	db := agentDB()
 	var subs []model.AgentPushSubscription
-	db.Preload("User").Where("push_type = ? AND enabled = ?", eventType, true).Find(&subs)
+	db.Where("push_type = ? AND enabled = ?", eventType, true).Find(&subs)
 	if len(subs) == 0 {
 		return
 	}
@@ -73,10 +98,8 @@ func (s *AgentService) NotifyEvent(eventType string, targetID uint, context map[
 		}
 
 		// Factory scope check: either from context["factory_id"] or from equipment targetID
-		var factoryID uint
-		if fid, ok := context["factory_id"].(uint); ok && fid > 0 {
-			factoryID = fid
-		} else if targetID > 0 {
+		factoryID := extractUintValue(context["factory_id"])
+		if factoryID == 0 && targetID > 0 {
 			var equip model.Equipment
 			if err := db.First(&equip, targetID).Error; err == nil {
 				var ws model.Workshop
@@ -89,16 +112,15 @@ func (s *AgentService) NotifyEvent(eventType string, targetID uint, context map[
 			continue
 		}
 
-		artifact := s.buildEventArtifact(eventType, targetID, user, context)
-		if artifact == nil {
+		msg := s.buildOutboundEventMessage(eventType, targetID, user, context)
+		if msg == nil {
 			continue
 		}
-		_ = s.repo.CreateArtifact(artifact)
-		go s.deliverPush(sub, eventType, artifact)
+		go s.deliverPush(sub, eventType, targetID, msg)
 	}
 }
 
-func (s *AgentService) buildEventArtifact(eventType string, targetID uint, user model.User, ctx map[string]interface{}) *model.AgentArtifact {
+func (s *AgentService) buildOutboundEventMessage(eventType string, targetID uint, user model.User, ctx map[string]interface{}) *outboundEventMessage {
 	title, _ := ctx["title"].(string)
 	summary, _ := ctx["summary"].(string)
 	riskLevel, _ := ctx["risk_level"].(string)
@@ -109,19 +131,17 @@ func (s *AgentService) buildEventArtifact(eventType string, targetID uint, user 
 	switch eventType {
 	case "predictive_maintenance":
 		var equipment model.Equipment
-		if err := database.GetDB().First(&equipment, targetID).Error; err != nil {
+		if err := agentDB().First(&equipment, targetID).Error; err != nil {
 			return nil
 		}
 		prediction, err := s.predictiveAnalyzer.PredictRUL(targetID, user)
 		if err != nil || prediction.EstimatedRULDays >= 7 {
 			return nil
 		}
-		return &model.AgentArtifact{
-			ArtifactType: "proactive_push",
-			Title:        "设备停机风险预警",
-			Summary:      fmt.Sprintf("Agent 自动巡检发现风险：设备【%s】预计剩余健康寿命仅剩 %d 天，建议立即干预。", equipment.Name, prediction.EstimatedRULDays),
-			ResultJSON:   "{\"prediction\": \"high_risk\"}",
-			RiskLevel:    "high",
+		return &outboundEventMessage{
+			Title:     "设备停机风险预警",
+			Summary:   fmt.Sprintf("Agent 自动巡检发现风险：设备【%s】预计剩余健康寿命仅剩 %d 天，建议立即干预。", equipment.Name, prediction.EstimatedRULDays),
+			RiskLevel: "high",
 		}
 	case "ng_inspection":
 		if title == "" {
@@ -166,40 +186,47 @@ func (s *AgentService) buildEventArtifact(eventType string, targetID uint, user 
 		}
 	}
 
-	ctxJSON, _ := json.Marshal(ctx)
-	return &model.AgentArtifact{
-		ArtifactType: "proactive_push",
-		Title:        title,
-		Summary:      summary,
-		ResultJSON:   string(ctxJSON),
-		RiskLevel:    riskLevel,
+	return &outboundEventMessage{
+		Title:     title,
+		Summary:   summary,
+		RiskLevel: riskLevel,
 	}
 }
 
-func (s *AgentService) deliverPush(sub model.AgentPushSubscription, eventType string, artifact *model.AgentArtifact) {
+func (s *AgentService) deliverPush(sub model.AgentPushSubscription, eventType string, targetID uint, msg *outboundEventMessage) {
 	if eventType == "" {
 		eventType = "agent_alert"
 	}
 	payload := map[string]interface{}{
-		"event":       eventType,
-		"artifact_id": artifact.ID,
-		"title":       artifact.Title,
-		"summary":     artifact.Summary,
-		"risk_level":  artifact.RiskLevel,
-		"timestamp":   time.Now().Unix(),
+		"event":      eventType,
+		"target_id":  targetID,
+		"title":      msg.Title,
+		"summary":    msg.Summary,
+		"risk_level": msg.RiskLevel,
+		"timestamp":  time.Now().Unix(),
 	}
 	body, _ := json.Marshal(payload)
 
 	logRecord := &model.AgentPushLog{
 		SubscriptionID: sub.ID,
-		ArtifactID:     artifact.ID,
+		ArtifactID:     0,
 		Payload:        string(body),
 		Status:         "pending",
 	}
-	database.GetDB().Create(logRecord)
+	db := agentDB()
+	if err := db.Create(logRecord).Error; err != nil {
+		log.Printf("[AgentService] failed to create AgentPushLog: %v", err)
+		return
+	}
 
 	if sub.WebhookURL != "" {
-		req, _ := http.NewRequest("POST", sub.WebhookURL, strings.NewReader(string(body)))
+		req, err := http.NewRequest("POST", sub.WebhookURL, strings.NewReader(string(body)))
+		if err != nil {
+			logRecord.Status = "failed"
+			logRecord.ErrorMessage = err.Error()
+			db.Save(logRecord)
+			return
+		}
 		req.Header.Set("Content-Type", "application/json")
 		req.Header.Set("X-EMS-Event", eventType)
 		if sub.Secret != "" {
@@ -225,7 +252,7 @@ func (s *AgentService) deliverPush(sub model.AgentPushSubscription, eventType st
 				logRecord.ErrorMessage = fmt.Sprintf("HTTP %d", resp.StatusCode)
 			}
 		}
-		database.GetDB().Save(logRecord)
+		db.Save(logRecord)
 	}
 }
 

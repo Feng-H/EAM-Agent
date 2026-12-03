@@ -362,6 +362,18 @@ func NewEquipmentService() *EquipmentService {
 	}
 }
 
+func normalizeLifecyclePhase(phase string) (string, error) {
+	if phase == "" {
+		return "in_service", nil
+	}
+	switch phase {
+	case "commissioning", "in_service", "mothballed", "scrapped":
+		return phase, nil
+	default:
+		return "", errors.New("invalid lifecycle_phase")
+	}
+}
+
 func (s *EquipmentService) Create(req *CreateEquipmentRequest) (*model.Equipment, error) {
 	// Validate type exists
 	if _, err := s.typeRepo.GetByID(req.TypeID); err != nil {
@@ -388,6 +400,22 @@ func (s *EquipmentService) Create(req *CreateEquipmentRequest) (*model.Equipment
 		}
 	}
 
+	phase, err := normalizeLifecyclePhase(req.LifecyclePhase)
+	if err != nil {
+		return nil, err
+	}
+
+	status := req.Status
+	if status == "" {
+		status = "running"
+	}
+	switch phase {
+	case "mothballed":
+		status = "stopped"
+	case "scrapped":
+		status = "scrapped"
+	}
+
 	equipment := &model.Equipment{
 		Code:                   req.Code,
 		Name:                   req.Name,
@@ -396,14 +424,11 @@ func (s *EquipmentService) Create(req *CreateEquipmentRequest) (*model.Equipment
 		QRCode:                 qrCode,
 		Spec:                   req.Spec,
 		PurchaseDate:           req.PurchaseDate,
-		Status:                 req.Status,
-		DedicatedMaintenanceID:  req.DedicatedMaintenanceID,
+		Status:                 status,
+		LifecyclePhase:         phase,
+		DedicatedMaintenanceID: req.DedicatedMaintenanceID,
 		PositionX:              req.PositionX,
 		PositionY:              req.PositionY,
-	}
-
-	if equipment.Status == "" {
-		equipment.Status = "running"
 	}
 
 	if err := s.repo.Create(equipment); err != nil {
@@ -423,14 +448,16 @@ func (s *EquipmentService) GetByQRCode(qrCode string) (*model.Equipment, error) 
 
 func (s *EquipmentService) List(filter *EquipmentFilter) (*EquipmentListResult, error) {
 	repoFilter := repository.EquipmentFilter{
-		Code:       filter.Code,
-		Name:       filter.Name,
-		TypeID:     filter.TypeID,
-		FactoryID:  filter.FactoryID,
-		WorkshopID: filter.WorkshopID,
-		Status:     filter.Status,
-		Page:       filter.Page,
-		PageSize:   filter.PageSize,
+		Code:           filter.Code,
+		Name:           filter.Name,
+		TypeID:         filter.TypeID,
+		FactoryID:      filter.FactoryID,
+		FactoryScope:   filter.FactoryScope,
+		WorkshopID:     filter.WorkshopID,
+		Status:         filter.Status,
+		LifecyclePhase: filter.LifecyclePhase,
+		Page:           filter.Page,
+		PageSize:       filter.PageSize,
 	}
 
 	equipments, total, err := s.repo.List(repoFilter)
@@ -477,13 +504,34 @@ func (s *EquipmentService) Update(id uint, req *UpdateEquipmentRequest) (*model.
 		}
 	}
 
+	if equipment.LifecyclePhase == "scrapped" || equipment.Status == "scrapped" {
+		if (req.LifecyclePhase != "" && req.LifecyclePhase != "scrapped") || (req.Status != "" && req.Status != "scrapped") {
+			return nil, errors.New("scrapped equipment cannot be reactivated")
+		}
+	}
+
 	equipment.Code = req.Code
 	equipment.Name = req.Name
 	equipment.TypeID = req.TypeID
 	equipment.WorkshopID = req.WorkshopID
 	equipment.Spec = req.Spec
 	equipment.PurchaseDate = req.PurchaseDate
-	equipment.Status = req.Status
+	if req.Status != "" {
+		equipment.Status = req.Status
+	}
+	if req.LifecyclePhase != "" {
+		phase, err := normalizeLifecyclePhase(req.LifecyclePhase)
+		if err != nil {
+			return nil, err
+		}
+		equipment.LifecyclePhase = phase
+	}
+	switch equipment.LifecyclePhase {
+	case "mothballed":
+		equipment.Status = "stopped"
+	case "scrapped":
+		equipment.Status = "scrapped"
+	}
 	equipment.DedicatedMaintenanceID = req.DedicatedMaintenanceID
 	equipment.PositionX = req.PositionX
 	equipment.PositionY = req.PositionY
@@ -509,6 +557,7 @@ func (s *EquipmentService) Scrap(id uint) error {
 	}
 
 	equipment.Status = "scrapped"
+	equipment.LifecyclePhase = "scrapped"
 	return s.repo.Update(equipment)
 }
 
@@ -520,8 +569,12 @@ func (s *EquipmentService) Seal(id uint) error {
 		}
 		return err
 	}
+	if equipment.LifecyclePhase == "scrapped" || equipment.Status == "scrapped" {
+		return errors.New("scrapped equipment cannot be sealed")
+	}
 
 	equipment.Status = "stopped" // 'stopped' represents sealed/deactivated
+	equipment.LifecyclePhase = "mothballed"
 	return s.repo.Update(equipment)
 }
 
@@ -533,8 +586,12 @@ func (s *EquipmentService) Enable(id uint) error {
 		}
 		return err
 	}
+	if equipment.LifecyclePhase == "scrapped" || equipment.Status == "scrapped" {
+		return errors.New("scrapped equipment cannot be enabled")
+	}
 
 	equipment.Status = "running"
+	equipment.LifecyclePhase = "in_service"
 	return s.repo.Update(equipment)
 }
 
@@ -574,40 +631,44 @@ func (s *EquipmentService) GetByTypeStatistics() ([]TypeStatistics, error) {
 
 // Request/Response types for service
 type CreateEquipmentRequest struct {
-	Code                  string     `json:"code"`
-	Name                  string     `json:"name"`
-	TypeID                uint       `json:"type_id"`
-	WorkshopID            uint       `json:"workshop_id"`
-	Spec                  string     `json:"spec"`
-	PurchaseDate          *time.Time `json:"purchase_date"`
-	Status                string     `json:"status"`
+	Code                   string     `json:"code"`
+	Name                   string     `json:"name"`
+	TypeID                 uint       `json:"type_id"`
+	WorkshopID             uint       `json:"workshop_id"`
+	Spec                   string     `json:"spec"`
+	PurchaseDate           *time.Time `json:"purchase_date"`
+	Status                 string     `json:"status"`
+	LifecyclePhase         string     `json:"lifecycle_phase"`
 	DedicatedMaintenanceID *uint      `json:"dedicated_maintenance_id"`
-	PositionX             float64    `json:"position_x"`
-	PositionY             float64    `json:"position_y"`
+	PositionX              float64    `json:"position_x"`
+	PositionY              float64    `json:"position_y"`
 }
 
 type UpdateEquipmentRequest struct {
-	Code                  string     `json:"code"`
-	Name                  string     `json:"name"`
-	TypeID                uint       `json:"type_id"`
-	WorkshopID            uint       `json:"workshop_id"`
-	Spec                  string     `json:"spec"`
-	PurchaseDate          *time.Time `json:"purchase_date"`
-	Status                string     `json:"status"`
+	Code                   string     `json:"code"`
+	Name                   string     `json:"name"`
+	TypeID                 uint       `json:"type_id"`
+	WorkshopID             uint       `json:"workshop_id"`
+	Spec                   string     `json:"spec"`
+	PurchaseDate           *time.Time `json:"purchase_date"`
+	Status                 string     `json:"status"`
+	LifecyclePhase         string     `json:"lifecycle_phase"`
 	DedicatedMaintenanceID *uint      `json:"dedicated_maintenance_id"`
-	PositionX             float64    `json:"position_x"`
-	PositionY             float64    `json:"position_y"`
+	PositionX              float64    `json:"position_x"`
+	PositionY              float64    `json:"position_y"`
 }
 
 type EquipmentFilter struct {
-	Code       string
-	Name       string
-	TypeID     *uint
-	FactoryID  *uint
-	WorkshopID *uint
-	Status     string
-	Page       int
-	PageSize   int
+	Code           string
+	Name           string
+	TypeID         *uint
+	FactoryID      *uint
+	FactoryScope   repository.FactoryScope
+	WorkshopID     *uint
+	Status         string
+	LifecyclePhase string
+	Page           int
+	PageSize       int
 }
 
 type EquipmentListResult struct {

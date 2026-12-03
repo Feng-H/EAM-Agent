@@ -45,10 +45,13 @@ func (t *RepairTool) GetRecentOrdersByEquipment(equipmentID uint, limit int, use
 }
 
 func (t *RepairTool) GetOrdersByFilter(filter repository.RepairOrderFilter, user model.User) ([]model.RepairOrder, int64, error) {
-	// Restrict to the caller's factory scope; a single-factory user keeps the
-	// existing single-value filter, a multi-factory user filters by set.
-	if ids := authz.FactoryIDs(user); len(ids) == 1 {
-		filter.FactoryID = ids[0]
+	scope := authz.Resolve(user)
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			filter.FactoryScope = repository.FactoryScope{}
+		} else {
+			filter.FactoryScope = repository.FactoryScope(scope.FactoryIDs)
+		}
 	}
 
 	return t.orderRepo.List(filter)

@@ -235,9 +235,20 @@ func (s *AgentService) initToolRegistry() {
 		},
 	}, s.handleGetRepairCosts, []string{"read:repair"}, true)
 
-	// Register update_repair_progress
+	// Register assign_repair (proposal-gated)
+	s.toolRegistry.Register("assign_repair", dto.ToolDefinition{
+		Name: "assign_repair", Description: "Create a human-confirmed proposal to assign a pending repair order to a maintenance technician",
+		InputSchema: map[string]interface{}{
+			"type": "object", "properties": map[string]interface{}{
+				"order_id":  map[string]interface{}{"type": "integer", "description": "Repair order ID"},
+				"assign_to": map[string]interface{}{"type": "integer", "description": "Technician user ID"},
+			}, "required": []string{"order_id", "assign_to"},
+		},
+	}, s.handleAssignRepair, []string{"write:repair"}, false)
+
+	// Register update_repair_progress (proposal-gated)
 	s.toolRegistry.Register("update_repair_progress", dto.ToolDefinition{
-		Name: "update_repair_progress", Description: "Record troubleshooting notes, repair progress or actions taken on a repair order",
+		Name: "update_repair_progress", Description: "Create a human-confirmed proposal to record troubleshooting notes or repair progress on a repair order",
 		InputSchema: map[string]interface{}{
 			"type": "object", "properties": map[string]interface{}{
 				"order_id":      map[string]interface{}{"type": "integer", "description": "Repair order ID"},
@@ -246,9 +257,9 @@ func (s *AgentService) initToolRegistry() {
 		},
 	}, s.handleUpdateRepairProgress, []string{"write:repair"}, false)
 
-	// Register close_repair_order
+	// Register close_repair_order (proposal-gated)
 	s.toolRegistry.Register("close_repair_order", dto.ToolDefinition{
-		Name: "close_repair_order", Description: "Close a repair order after fault resolution with root cause and solution summary",
+		Name: "close_repair_order", Description: "Create a human-confirmed proposal to close a repair order after fault resolution",
 		InputSchema: map[string]interface{}{
 			"type": "object", "properties": map[string]interface{}{
 				"order_id":     map[string]interface{}{"type": "integer", "description": "Repair order ID"},

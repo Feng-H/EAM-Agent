@@ -14,8 +14,10 @@ import (
 	"github.com/ems/backend/api/v1"
 	agentController "github.com/ems/backend/internal/agent/controller"
 	agentService "github.com/ems/backend/internal/agent/service"
+	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/model"
+	"github.com/ems/backend/internal/repairflow"
 	"github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/internal/service"
 	"github.com/ems/backend/pkg/config"
@@ -230,9 +232,6 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				equipment.GET("/statistics", v1.GetEquipmentStatistics)
 				equipment.GET("/types", v1.ListEquipmentTypes)
 				equipment.GET("/lifecycle-orders", v1.ListLifecycleOrders)
-				equipment.POST("/lifecycle-orders", v1.CreateLifecycleOrder)
-				equipment.POST("/lifecycle-orders/:id/approve", v1.ApproveLifecycleOrder)
-				equipment.POST("/lifecycle-orders/:id/reject", v1.RejectLifecycleOrder)
 				equipment.GET("/:id", v1.GetEquipment)
 				equipment.GET("/:id/qrcode", v1.GetEquipmentQRCode)
 				equipment.GET("/qr/:code", v1.GetEquipmentByQRCode)
@@ -241,6 +240,7 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				equipAdmin := equipment.Group("")
 				equipAdmin.Use(middleware.RequireRole("admin", "supervisor", "engineer"))
 				{
+					equipAdmin.POST("/lifecycle-orders", v1.CreateLifecycleOrder)
 					equipAdmin.POST("/types", v1.CreateEquipmentType)
 					equipAdmin.PUT("/types/:id", v1.UpdateEquipmentType)
 					equipAdmin.DELETE("/types/:id", v1.DeleteEquipmentType)
@@ -250,6 +250,13 @@ func setupDatabaseRoutes(router *gin.Engine) {
 					equipAdmin.POST("/:id/scrap", v1.ScrapEquipment)
 					equipAdmin.POST("/:id/seal", v1.SealEquipment)
 					equipAdmin.POST("/:id/enable", v1.EnableEquipment)
+				}
+
+				lifecycleApprover := equipment.Group("")
+				lifecycleApprover.Use(middleware.RequireRole("admin", "supervisor"))
+				{
+					lifecycleApprover.POST("/lifecycle-orders/:id/approve", v1.ApproveLifecycleOrder)
+					lifecycleApprover.POST("/lifecycle-orders/:id/reject", v1.RejectLifecycleOrder)
 				}
 			}
 
@@ -270,6 +277,7 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				inspAdmin := inspection.Group("")
 				inspAdmin.Use(middleware.RequireRole("admin", "engineer"))
 				{
+					inspAdmin.POST("/tasks/generate", v1.GenerateInspectionTasks)
 					inspAdmin.POST("/templates", v1.CreateInspectionTemplate)
 					inspAdmin.PUT("/templates/:id", v1.UpdateInspectionTemplate)
 					inspAdmin.DELETE("/templates/:id", v1.DeleteInspectionTemplate)
@@ -322,34 +330,44 @@ func setupDatabaseRoutes(router *gin.Engine) {
 			// Spare parts routes
 			spareparts := protected.Group("/spareparts")
 			{
-				// Part management
+				// Read endpoints
 				spareparts.GET("", v1.ListSpareParts)
-				spareparts.POST("", v1.CreateSparePart)
-				spareparts.PUT("/:id", v1.UpdateSparePart)
-				spareparts.DELETE("/:id", v1.DeleteSparePart)
-
-				// Inventory
 				spareparts.GET("/inventory", v1.GetInventory)
-				spareparts.POST("/stock-in", v1.StockIn)
-				spareparts.POST("/stock-out", v1.StockOut)
 				spareparts.GET("/alerts", v1.GetLowStockAlerts)
-
-				// Consumption
 				spareparts.GET("/consumptions", v1.GetConsumptionRecords)
-				spareparts.POST("/consumptions", v1.CreateConsumption)
-
-				// Statistics
 				spareparts.GET("/statistics", v1.GetSparePartStatistics)
-
-				// Requisitions & cross-factory transfers
 				spareparts.GET("/requisitions", v1.ListRequisitions)
-				spareparts.POST("/requisitions", v1.CreateRequisition)
-				spareparts.POST("/requisitions/:id/approve", v1.ApproveRequisition)
-				spareparts.POST("/requisitions/:id/reject", v1.RejectRequisition)
-				spareparts.POST("/requisitions/:id/receive", v1.ReceiveRequisition)
 				spareparts.GET("/transfers", v1.ListTransfers)
-				spareparts.POST("/transfers", v1.CreateTransfer)
-				spareparts.POST("/transfers/:id/receive", v1.ReceiveTransfer)
+
+				// Consumption / Stock-out (admin, supervisor, engineer, maintenance)
+				spareConsume := spareparts.Group("")
+				spareConsume.Use(middleware.RequireRole("admin", "supervisor", "engineer", "maintenance"))
+				{
+					spareConsume.POST("/stock-out", v1.StockOut)
+					spareConsume.POST("/consumptions", v1.CreateConsumption)
+				}
+
+				// Management, stock-in, requisitions, and transfers (admin, supervisor, engineer)
+				spareManage := spareparts.Group("")
+				spareManage.Use(middleware.RequireRole("admin", "supervisor", "engineer"))
+				{
+					spareManage.POST("", v1.CreateSparePart)
+					spareManage.PUT("/:id", v1.UpdateSparePart)
+					spareManage.DELETE("/:id", v1.DeleteSparePart)
+					spareManage.POST("/stock-in", v1.StockIn)
+					spareManage.POST("/requisitions", v1.CreateRequisition)
+					spareManage.POST("/requisitions/:id/receive", v1.ReceiveRequisition)
+					spareManage.POST("/transfers", v1.CreateTransfer)
+					spareManage.POST("/transfers/:id/receive", v1.ReceiveTransfer)
+				}
+
+				// Requisition approvals (admin, supervisor)
+				spareApprover := spareparts.Group("")
+				spareApprover.Use(middleware.RequireRole("admin", "supervisor"))
+				{
+					spareApprover.POST("/requisitions/:id/approve", v1.ApproveRequisition)
+					spareApprover.POST("/requisitions/:id/reject", v1.RejectRequisition)
+				}
 			}
 
 			// Analytics routes
@@ -390,7 +408,7 @@ func setupDatabaseRoutes(router *gin.Engine) {
 			// Agent routes
 			agent := protected.Group("/agent")
 			agentCtrl := agentController.NewAgentController()
-			wireProposalExecutor()
+			wireProposalExecutor(agentCtrl.Service())
 			{
 				agent.POST("/maintenance/recommend", agentCtrl.RecommendMaintenance)
 				agent.POST("/audit/repair", agentCtrl.AuditRepair)
@@ -499,9 +517,35 @@ func startServer(router *gin.Engine) {
 	log.Println("Server exited")
 }
 
-func wireProposalExecutor() {
+func wireProposalExecutor(agentSvc *agentService.AgentService) {
 	repairSvc := service.NewRepairOrderService()
-	agentService.SetProposalExecutor(func(actionType, payloadJSON string, confirmer model.User) (string, error) {
+	notifSvc := service.NewNotificationService()
+
+	if agentSvc != nil {
+		service.SetEventWebhookHook(agentSvc.NotifyEvent)
+	}
+	agentService.SetReportRepairCreator(func(equipmentID uint, faultDesc string, priority int, reporterID uint) (*model.RepairOrder, error) {
+		return repairSvc.CreateOrder(&service.CreateOrderRequest{
+			EquipmentID:      equipmentID,
+			FaultDescription: faultDesc,
+			Priority:         priority,
+			ReporterID:       reporterID,
+		})
+	})
+	agentService.SetProposalNotificationHook(func(factoryID uint, minRole model.UserRole, title, summary string, proposalID uint) {
+		roles := []model.UserRole{model.RoleAdmin, model.RoleSupervisor}
+		switch minRole {
+		case model.RoleEngineer:
+			roles = append(roles, model.RoleEngineer)
+		case model.RoleMaintenance:
+			roles = append(roles, model.RoleEngineer, model.RoleMaintenance)
+		case model.RoleOperator:
+			roles = append(roles, model.RoleEngineer, model.RoleMaintenance, model.RoleOperator)
+		}
+		notifSvc.NotifyFactoryRole(factoryID, roles, title, summary, "agent_proposal", "agent_proposal", proposalID, "/agent")
+	})
+
+	agentService.SetProposalExecutor(func(actionType, payloadJSON string, confirmer model.User, proposerUserID uint, proposalID uint) (string, error) {
 		switch actionType {
 		case "create_repair":
 			var p struct {
@@ -521,7 +565,7 @@ func wireProposalExecutor() {
 			if err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("已创建维修工单 #%d", order.ID), nil
+			return fmt.Sprintf("已创建维修工单 #%d (via AgentProposal #%d)", order.ID, proposalID), nil
 		case "assign_repair":
 			var p struct {
 				OrderID  uint `json:"order_id"`
@@ -533,7 +577,90 @@ func wireProposalExecutor() {
 			if _, err := repairSvc.AssignOrder(p.OrderID, p.AssignTo, confirmer.ID); err != nil {
 				return "", err
 			}
-			return fmt.Sprintf("已指派维修工单 #%d 给维修工 #%d", p.OrderID, p.AssignTo), nil
+			return fmt.Sprintf("已指派维修工单 #%d 给维修工 #%d (via AgentProposal #%d, proposed by user #%d)", p.OrderID, p.AssignTo, proposalID, proposerUserID), nil
+		case "update_repair_progress":
+			var p struct {
+				OrderID      uint   `json:"order_id"`
+				ProgressNote string `json:"progress_note"`
+			}
+			if err := json.Unmarshal([]byte(payloadJSON), &p); err != nil {
+				return "", err
+			}
+			order, err := repairSvc.GetByID(p.OrderID)
+			if err != nil {
+				return "", err
+			}
+			if order.Status == model.RepairAssigned {
+				if err := repairSvc.StartRepair(p.OrderID, confirmer.ID); err != nil {
+					return "", err
+				}
+			}
+			noteContent := fmt.Sprintf("%s (via AgentProposal #%d, proposed by user #%d)", p.ProgressNote, proposalID, proposerUserID)
+			if order.Status == model.RepairInProgress || order.Status == model.RepairTesting || order.Status == model.RepairAssigned {
+				if err := repository.NewRepairLogRepository().Create(&model.RepairLog{
+					OrderID: p.OrderID,
+					UserID:  confirmer.ID,
+					Action:  "agent_progress_update",
+					Content: noteContent,
+				}); err != nil {
+					return "", err
+				}
+			} else {
+				return "", fmt.Errorf("order #%d in status %s cannot record progress", p.OrderID, order.Status)
+			}
+			return fmt.Sprintf("已记录维修工单 #%d 进度 (via AgentProposal #%d)", p.OrderID, proposalID), nil
+		case "close_repair_order":
+			var p struct {
+				OrderID     uint   `json:"order_id"`
+				Solution    string `json:"solution"`
+				FaultReason string `json:"fault_reason"`
+			}
+			if err := json.Unmarshal([]byte(payloadJSON), &p); err != nil {
+				return "", err
+			}
+			order, err := repairSvc.GetByID(p.OrderID)
+			if err != nil {
+				return "", err
+			}
+			comment := fmt.Sprintf("%s (via AgentProposal #%d, proposed by user #%d)", p.Solution, proposalID, proposerUserID)
+			if p.FaultReason != "" {
+				comment = fmt.Sprintf("[%s] %s", p.FaultReason, comment)
+			}
+			if order.Status == model.RepairConfirmed {
+				if err := repairSvc.AuditRepair(p.OrderID, confirmer.ID, &dto.AuditRepairRequest{
+					Approved: true,
+					Comment:  comment,
+				}); err != nil {
+					return "", err
+				}
+			} else {
+				tr, err := repairflow.Next(order.Status, model.RepairClosed)
+				if err != nil {
+					return "", err
+				}
+				now := time.Now()
+				repairflow.Apply(order, tr, now)
+				order.Solution = p.Solution
+				if p.FaultReason != "" {
+					order.FaultCode = p.FaultReason
+				}
+				if err := repository.NewRepairOrderRepository().Update(order); err != nil {
+					return "", err
+				}
+				if tr.EquipmentBackToRunning {
+					if equip, err := repository.NewEquipmentRepo().GetByID(order.EquipmentID); err == nil {
+						equip.Status = "running"
+						_ = repository.NewEquipmentRepo().Update(equip)
+					}
+				}
+				_ = repository.NewRepairLogRepository().Create(&model.RepairLog{
+					OrderID: p.OrderID,
+					UserID:  confirmer.ID,
+					Action:  tr.Action,
+					Content: fmt.Sprintf("%s: %s", tr.Content, comment),
+				})
+			}
+			return fmt.Sprintf("已关闭维修工单 #%d (via AgentProposal #%d)", p.OrderID, proposalID), nil
 		default:
 			return "", fmt.Errorf("unsupported proposal action_type: %s", actionType)
 		}

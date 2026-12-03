@@ -75,6 +75,7 @@ type EquipmentRequest struct {
 	Spec                   string     `json:"spec"`
 	PurchaseDate           *time.Time `json:"purchase_date"`
 	Status                 string     `json:"status"`
+	LifecyclePhase         string     `json:"lifecycle_phase"`
 	DedicatedMaintenanceID *uint      `json:"dedicated_maintenance_id"`
 	PositionX              float64    `json:"position_x"`
 	PositionY              float64    `json:"position_y"`
@@ -94,6 +95,7 @@ type EquipmentResponse struct {
 	Spec                    string     `json:"spec"`
 	PurchaseDate            *time.Time `json:"purchase_date"`
 	Status                  string     `json:"status"`
+	LifecyclePhase          string     `json:"lifecycle_phase"`
 	DedicatedMaintenanceID  *uint      `json:"dedicated_maintenance_id"`
 	DedicatedMaintenanceName string    `json:"dedicated_maintenance_name,omitempty"`
 	PositionX               float64    `json:"position_x"`
@@ -115,7 +117,8 @@ type EquipmentQuery struct {
 	TypeID     *uint  `form:"type_id"`
 	FactoryID  *uint  `form:"factory_id"`
 	WorkshopID *uint  `form:"workshop_id"`
-	Status     string `form:"status"`
+	Status         string `form:"status"`
+	LifecyclePhase string `form:"lifecycle_phase"`
 }
 
 type QRCodeRequest struct {

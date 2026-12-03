@@ -120,13 +120,14 @@ func (r *MaintenanceTaskRepository) GetByID(id uint) (*model.MaintenanceTask, er
 }
 
 type MaintenanceTaskFilter struct {
-	Status     string
-	AssignedTo uint
-	FactoryID  uint // Filter by factory
-	DateFrom   time.Time
-	DateTo     time.Time
-	Page       int
-	PageSize   int
+	Status       string
+	AssignedTo   uint
+	FactoryID    uint // Filter by factory
+	FactoryScope FactoryScope
+	DateFrom     time.Time
+	DateTo       time.Time
+	Page         int
+	PageSize     int
 }
 
 func (r *MaintenanceTaskRepository) List(filter MaintenanceTaskFilter) ([]model.MaintenanceTask, int64, error) {
@@ -135,10 +136,19 @@ func (r *MaintenanceTaskRepository) List(filter MaintenanceTaskFilter) ([]model.
 
 	query := r.db.Model(&model.MaintenanceTask{})
 
-	if filter.FactoryID > 0 {
+	if filter.FactoryID > 0 || !filter.FactoryScope.IsUnrestricted() {
 		query = query.Joins("JOIN equipment ON maintenance_tasks.equipment_id = equipment.id").
-			Joins("JOIN workshops ON equipment.workshop_id = workshops.id").
-			Where("workshops.factory_id = ?", filter.FactoryID)
+			Joins("JOIN workshops ON equipment.workshop_id = workshops.id")
+		if filter.FactoryID > 0 {
+			query = query.Where("workshops.factory_id = ?", filter.FactoryID)
+		}
+		if !filter.FactoryScope.IsUnrestricted() {
+			if len(filter.FactoryScope) == 0 {
+				query = query.Where("1 = 0")
+			} else {
+				query = query.Where("workshops.factory_id IN ?", []uint(filter.FactoryScope))
+			}
+		}
 	}
 
 	if filter.Status != "" {

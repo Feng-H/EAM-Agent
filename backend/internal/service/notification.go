@@ -7,11 +7,34 @@ import (
 	"github.com/ems/backend/internal/repository"
 )
 
+// EventWebhookHook bridges domain notifications to external webhook delivery
+// (registered in main.go so internal/service stays decoupled from internal/agent).
+type EventWebhookHook func(eventType string, targetID uint, context map[string]interface{})
+
+var eventWebhookHook EventWebhookHook
+
+// SetEventWebhookHook registers the outbound webhook hook for domain events.
+func SetEventWebhookHook(fn EventWebhookHook) {
+	eventWebhookHook = fn
+}
+
 // NotificationService manages persisted in-app notifications.
 type NotificationService struct{}
 
 func NewNotificationService() *NotificationService {
 	return &NotificationService{}
+}
+
+func (s *NotificationService) dispatchWebhook(nType string, targetID uint, factoryID uint, title, content string) {
+	if eventWebhookHook == nil || nType == "" {
+		return
+	}
+	ctx := map[string]interface{}{
+		"factory_id": factoryID,
+		"title":      title,
+		"summary":    content,
+	}
+	go eventWebhookHook(nType, targetID, ctx)
 }
 
 func (s *NotificationService) CreateForUsers(userIDs []uint, title, content, nType, targetType string, targetID uint, link string) {
@@ -46,6 +69,7 @@ func (s *NotificationService) NotifyFactoryRole(factoryID uint, roles []model.Us
 		Where("factory_id = ? OR id IN (SELECT user_id FROM user_factories WHERE factory_id = ?) OR base_id IN (SELECT base_id FROM factories WHERE id = ?)", factoryID, factoryID, factoryID).
 		Pluck("id", &userIDs)
 	s.CreateForUsers(userIDs, title, content, nType, targetType, targetID, link)
+	s.dispatchWebhook(nType, targetID, factoryID, title, content)
 }
 
 func (s *NotificationService) ListByUser(userID uint, unreadOnly bool, limit int) ([]model.Notification, error) {
