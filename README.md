@@ -18,7 +18,7 @@
 | 设备台账 | 基地/工厂/车间三级组织、车间平面图（`/layout`）、二维码、财务字段、**正交生命周期审批**（验收/调拨/封存/启封/报废） |
 | 点检 | 类型模板、周期任务、扫码 + GPS 执行、NG **自动报修**（封存/报废设备自动跳过） |
 | 维修 | **七态闭环**（待派单→已派单→维修中→待测试→待审核→已审核→已关闭）、**规则自动派单**、**SLA 超时升级**、备件成本、一键转知识库 |
-| 保养 | 一级/二级计划、按周期生成任务、现场执行、NG 自动报修 |
+| 保养 | 一级/二级计划、按周期生成任务、现场执行、**领用备件扣减**、NG 自动报修 |
 | 备件 | 目录、按工厂库存、出入库流水、安全库存预警、**备件申购审批入库**、**跨厂两步调拨**、工单消耗归集 |
 | 分析 | 管理驾驶舱：MTTR/MTBF、可用率、完成率、故障 TOP、可靠性排名、30 天趋势、多工厂/基地筛选 |
 | 知识库 | 故障→原因→方案文章、检索、PDF 手册上传与分片、混合 RAG（专家 1.0 / 手册 0.8） |
@@ -135,7 +135,7 @@ EAM-Agent/
 - **单一存储模式**：只有 PostgreSQL。`EMS_STORAGE_MODE=memory` 已删除，设置其它值只会警告并被忽略。
 - **单一工作流所有者**：维修状态只能经 `internal/repairflow` 流转，任何接口都不能跳步。
 - **测试跑真库**：`go test ./...` 使用真实 PostgreSQL（`internal/testdb`），不 mock、不跳过。
-- **CI 跑真提交**：GitHub Actions 启动一次性 Insta box，推送当前提交后执行 `go build/vet/test`、`npm run build`、`vue-tsc --noEmit` 与 compose 冒烟。
+- **CI 跑真提交**：GitHub Actions 在原生 `ubuntu-latest` Runner 上执行后端（真实 PostgreSQL 15 服务）`go build / vet / test`、前端 `npm run build / vue-tsc --noEmit` 与 Compose 冒烟；文档变更推送到 `main` 时可自动同步静态手册到站外文档站。
 - 开发门禁与命令见 [AGENTS.md](./AGENTS.md)。
 
 ```bash
