@@ -2,6 +2,18 @@
 
 All notable changes to EAM-Agent are documented here.
 
+## [1.3.0] - 2026-12-03
+
+### Added
+- **Equipment orthogonal lifecycle (`PR #38`, `PR #40`)**: separated `Equipment.LifecyclePhase` (`commissioning`, `in_service`, `mothballed`, `scrapped`) from operational `Status`, added lifecycle approval orders (acceptance/transfer/mothball/unseal/scrap), dual-state cards in floor-plan `/layout`, and the PC lifecycle approval tab.
+- **Repair auto-dispatch & SLA escalation (`PR #38`, `PR #39`)**: factory-level `auto_assign_enabled` switch, load-balanced `AutoAssign`, per-priority response/repair SLA deadlines, periodic SLA escalation notifications, and countdown/overdue indicators in repair order views.
+- **Human-in-the-loop Agent proposals & unified notifications (`PR #38`, `PR #39`)**: persistent `AgentProposal` workflow with confirm/reject desk inside `/agent/assistant`, unified in-app `Notification` service, PC bell drawer, and H5 `/h5/notifications` center.
+- **Spare-part supply chain & maintenance consumption (`PR #38`, `PR #40`)**: spare-part requisitions (`draft` → `pending_approval` → `ordered` → `received`), two-step cross-factory transfers (`shipped` → `received`), and transactional `spare_parts[]` deduction on `POST /maintenance/complete`.
+
+### Security & Reliability
+- Hardened factory-level `authz` across equipment, repair, analytics, knowledge, and user endpoints; unified webhook signing with `HMAC-SHA256` (`X-EAM-Signature`) and real `event_type` filtering.
+- Migrated CI to native GitHub Actions runners (`.github/workflows/ci.yml`) with PostgreSQL 15 service and container smoke verification.
+
 ## [1.2.3] - 2026-11-30
 
 ### Added
