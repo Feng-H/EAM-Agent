@@ -238,14 +238,16 @@ func (r *EquipmentRepository) GetByCode(code string) (*model.Equipment, error) {
 }
 
 type EquipmentFilter struct {
-	Code       string
-	Name       string
-	TypeID     *uint
-	FactoryID  *uint
-	WorkshopID *uint
-	Status     string
-	Page       int
-	PageSize   int
+	Code           string
+	Name           string
+	TypeID         *uint
+	FactoryID      *uint
+	FactoryScope   FactoryScope
+	WorkshopID     *uint
+	Status         string
+	LifecyclePhase string
+	Page           int
+	PageSize       int
 }
 
 func (r *EquipmentRepository) List(filter EquipmentFilter) ([]model.Equipment, int64, error) {
@@ -269,11 +271,26 @@ func (r *EquipmentRepository) List(filter EquipmentFilter) ([]model.Equipment, i
 	if filter.Status != "" {
 		query = query.Where("status = ?", filter.Status)
 	}
+	if filter.LifecyclePhase != "" {
+		query = query.Where("lifecycle_phase = ?", filter.LifecyclePhase)
+	}
 
 	// Filter by factory_id through workshop (BEFORE count for accurate totals)
 	if filter.FactoryID != nil {
 		var workshopIDs []uint
 		r.db.Model(&model.Workshop{}).Where("factory_id = ?", *filter.FactoryID).Pluck("id", &workshopIDs)
+		if len(workshopIDs) > 0 {
+			query = query.Where("workshop_id IN ?", workshopIDs)
+		} else {
+			return []model.Equipment{}, 0, nil
+		}
+	}
+	if !filter.FactoryScope.IsUnrestricted() {
+		if len(filter.FactoryScope) == 0 {
+			return []model.Equipment{}, 0, nil
+		}
+		var workshopIDs []uint
+		r.db.Model(&model.Workshop{}).Where("factory_id IN ?", []uint(filter.FactoryScope)).Pluck("id", &workshopIDs)
 		if len(workshopIDs) > 0 {
 			query = query.Where("workshop_id IN ?", workshopIDs)
 		} else {

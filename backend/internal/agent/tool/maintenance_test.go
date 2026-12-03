@@ -178,3 +178,54 @@ func TestGetPlanByEquipmentType_NotFound(t *testing.T) {
 		t.Error("Expected nil plan for non-existent type")
 	}
 }
+
+func TestGetTasksByFilter_ZeroAndMultiFactoryScope(t *testing.T) {
+	mt, db, org1 := setupMaintenanceToolTest(t)
+	org2 := testdb.SeedOrgNamed(t, db, "MT2")
+	org3 := testdb.SeedOrgNamed(t, db, "MT3")
+
+	eq1 := testdb.SeedEquipment(t, db, org1, "EQ-MT1")
+	eq2 := testdb.SeedEquipment(t, db, org2, "EQ-MT2")
+	eq3 := testdb.SeedEquipment(t, db, org3, "EQ-MT3")
+
+	w1 := testdb.SeedUser(t, db, org1, "w1", model.RoleMaintenance)
+	w2 := testdb.SeedUser(t, db, org2, "w2", model.RoleMaintenance)
+	w3 := testdb.SeedUser(t, db, org3, "w3", model.RoleMaintenance)
+
+	p1 := seedPlan(t, db, org1, "P1")
+	p2 := seedPlan(t, db, org2, "P2")
+	p3 := seedPlan(t, db, org3, "P3")
+
+	seedTask(t, db, eq1.ID, p1.ID, w1.ID, model.MaintenancePending)
+	seedTask(t, db, eq2.ID, p2.ID, w2.ID, model.MaintenancePending)
+	seedTask(t, db, eq3.ID, p3.ID, w3.ID, model.MaintenancePending)
+
+	noFacUser := model.User{BaseModel: model.BaseModel{ID: 9992}, Role: model.RoleEngineer}
+	tasks, _, err := mt.GetTasksByFilter(repository.MaintenanceTaskFilter{Page: 1, PageSize: 50}, noFacUser)
+	if err != nil {
+		t.Fatalf("GetTasksByFilter 0-factory: %v", err)
+	}
+	if len(tasks) != 0 {
+		t.Fatalf("expected 0 tasks for 0-factory user, got %d", len(tasks))
+	}
+
+	multiUser := testdb.SeedUser(t, db, org1, "eng_multi_mt", model.RoleEngineer)
+	if err := db.Create(&model.UserFactory{UserID: multiUser.ID, FactoryID: org1.Factory.ID}).Error; err != nil {
+		t.Fatalf("grant f1: %v", err)
+	}
+	if err := db.Create(&model.UserFactory{UserID: multiUser.ID, FactoryID: org2.Factory.ID}).Error; err != nil {
+		t.Fatalf("grant f2: %v", err)
+	}
+	tasks, _, err = mt.GetTasksByFilter(repository.MaintenanceTaskFilter{Page: 1, PageSize: 50}, multiUser)
+	if err != nil {
+		t.Fatalf("GetTasksByFilter multi-factory: %v", err)
+	}
+	if len(tasks) != 2 {
+		t.Fatalf("expected 2 tasks for 2-factory user, got %d", len(tasks))
+	}
+	for _, tk := range tasks {
+		if tk.EquipmentID == eq3.ID {
+			t.Fatalf("multi-factory user leaked task from factory 3")
+		}
+	}
+}

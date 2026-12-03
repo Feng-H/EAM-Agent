@@ -47,6 +47,10 @@ func CreateRequisition(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 	var req struct {
 		FactoryID   uint   `json:"factory_id" binding:"required"`
 		SparePartID uint   `json:"spare_part_id" binding:"required"`
@@ -145,6 +149,10 @@ func ReceiveRequisition(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
@@ -191,6 +199,10 @@ func CreateTransfer(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 	var req struct {
 		FromFactoryID uint `json:"from_factory_id" binding:"required"`
 		ToFactoryID   uint `json:"to_factory_id" binding:"required"`
@@ -220,9 +232,26 @@ func ReceiveTransfer(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	existing, err := sparePartFlowService.GetTransfer(uint(id))
+	if err != nil {
+		handleServiceError(c, err)
+		return
+	}
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	if !authz.Resolve(u).Allows(existing.ToFactoryID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权确认其他工厂的调拨收货"})
 		return
 	}
 	tr, err := sparePartFlowService.ReceiveTransfer(uint(id), userID)

@@ -93,6 +93,7 @@ type InventoryListResponse struct {
 
 // CreateConsumptionRequest creates a consumption record
 type CreateConsumptionRequest struct {
+	FactoryID   uint   `json:"factory_id" binding:"required"`
 	SparePartID uint   `json:"spare_part_id" binding:"required"`
 	OrderID     *uint  `json:"order_id"`
 	TaskID      *uint  `json:"task_id"`

@@ -599,6 +599,7 @@ func AllModels() []interface{} {
 		&AgentConversation{},
 		&AgentMessage{},
 		&AgentPushSubscription{},
+		&AgentPushLog{},
 		&UserAPIKey{},
 		&UserFactory{},
 		&Notification{},

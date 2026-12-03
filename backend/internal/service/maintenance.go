@@ -250,6 +250,9 @@ func (s *MaintenanceTaskService) StartMaintenance(req *StartMaintenanceRequest) 
 	if task.Status != "pending" {
 		return errors.New("task is not in pending status")
 	}
+	if equip, err := s.equipRepo.GetByID(task.EquipmentID); err == nil && isEquipmentBlockedForWorkflow(equip) {
+		return errors.New("equipment is mothballed or scrapped")
+	}
 
 	now := time.Now()
 	task.Status = "in_progress"
@@ -287,6 +290,9 @@ func (s *MaintenanceTaskService) CompleteMaintenance(req *CompleteMaintenanceReq
 
 	if task.Status != "in_progress" && task.Status != "pending" {
 		return nil, errors.New("task is not in a completable state")
+	}
+	if equip, err := s.equipRepo.GetByID(task.EquipmentID); err == nil && isEquipmentBlockedForWorkflow(equip) {
+		return nil, errors.New("equipment is mothballed or scrapped")
 	}
 
 	// Create records
@@ -348,32 +354,14 @@ func (s *MaintenanceTaskService) CompleteMaintenance(req *CompleteMaintenanceReq
 			faultDesc += d + "\n"
 		}
 
-		order := &model.RepairOrder{
+		_, _ = NewRepairOrderService().CreateOrder(&CreateOrderRequest{
 			EquipmentID:      task.EquipmentID,
 			FaultDescription: faultDesc,
 			FaultCode:        "MAINTENANCE_NG",
 			Photos:           ngPhotos,
 			Priority:         2, // Medium
 			ReporterID:       req.UserID,
-			Status:           model.RepairPending,
-		}
-
-		if err := s.repairRepo.Create(order); err == nil {
-			// Update equipment status
-			if equip, err := s.equipRepo.GetByID(task.EquipmentID); err == nil {
-				equip.Status = "maintenance"
-				s.equipRepo.Update(equip)
-			}
-
-			// Create log
-			log := &model.RepairLog{
-				OrderID: order.ID,
-				UserID:  req.UserID,
-				Action:  "created",
-				Content: "通过保养 NG 自动创建",
-			}
-			s.logRepo.Create(log)
-		}
+		})
 	}
 
 	// Get total items for count

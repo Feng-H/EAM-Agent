@@ -30,6 +30,25 @@ func InitRepair() {
 // @Summary Create repair order
 // @Tags repair
 // @Router /repair/orders [post]
+func checkRepairOrderFactoryAccess(c *gin.Context, orderID uint, forbiddenMsg string) bool {
+	existing, err := repairOrderService.GetByID(orderID)
+	if err != nil {
+		handleServiceError(c, err)
+		return false
+	}
+	if existing.Equipment != nil && existing.Equipment.Workshop != nil {
+		u, ok := currentUser(c)
+		if !ok {
+			return false
+		}
+		if !authz.Resolve(u).Allows(existing.Equipment.Workshop.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": forbiddenMsg})
+			return false
+		}
+	}
+	return true
+}
+
 func CreateRepairOrder(c *gin.Context) {
 	userID, exists := middleware.GetUserID(c)
 	if !exists {
@@ -40,6 +59,9 @@ func CreateRepairOrder(c *gin.Context) {
 	var req dto.CreateRepairRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	if !checkEquipmentFactoryAccess(c, req.EquipmentID) {
 		return
 	}
 
@@ -255,7 +277,20 @@ func CheckRepairSLA(c *gin.Context) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
 		return
 	}
-	count, err := repairOrderService.CheckSLABreaches()
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	scope := authz.Resolve(u)
+	var repoScope repository.FactoryScope
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			repoScope = repository.FactoryScope{}
+		} else {
+			repoScope = repository.FactoryScope(scope.FactoryIDs)
+		}
+	}
+	count, err := repairOrderService.CheckSLABreaches(repoScope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -273,10 +308,17 @@ func StartRepair(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" && role != "maintenance" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	if !checkRepairOrderFactoryAccess(c, uint(id), "无权操作其他工厂的维修工单") {
 		return
 	}
 
@@ -304,10 +346,17 @@ func UpdateRepair(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" && role != "maintenance" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	if !checkRepairOrderFactoryAccess(c, uint(id), "无权更新其他工厂的维修工单") {
 		return
 	}
 
@@ -318,11 +367,15 @@ func UpdateRepair(c *gin.Context) {
 	}
 
 	updateReq := &service.UpdateRepairRequest{
-		Solution:    req.Solution,
-		SpareParts:  req.SpareParts,
-		ActualHours: req.ActualHours,
-		Photos:      req.Photos,
-		NextStatus:  req.NextStatus,
+		Solution:      req.Solution,
+		SpareParts:    req.SpareParts,
+		ActualHours:   req.ActualHours,
+		SparePartCost: req.SparePartCost,
+		LaborCost:     req.LaborCost,
+		OtherCost:     req.OtherCost,
+		DowntimeLoss:  req.DowntimeLoss,
+		Photos:        req.Photos,
+		NextStatus:    req.NextStatus,
 	}
 
 	if err := repairOrderService.UpdateRepair(uint(id), userID, updateReq); err != nil {
@@ -347,6 +400,9 @@ func ConfirmRepair(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	if !checkRepairOrderFactoryAccess(c, uint(id), "无权确认其他工厂的维修工单") {
 		return
 	}
 
@@ -384,6 +440,9 @@ func AuditRepair(c *gin.Context) {
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	if !checkRepairOrderFactoryAccess(c, uint(id), "无权审核其他工厂的维修工单") {
 		return
 	}
 
@@ -456,7 +515,20 @@ func GetMyRepairStatistics(c *gin.Context) {
 // @Tags repair
 // @Router /repair/statistics [get]
 func GetRepairStatistics(c *gin.Context) {
-	stats, err := repairOrderService.GetStatistics()
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	scope := authz.Resolve(u)
+	var repoScope repository.FactoryScope
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			repoScope = repository.FactoryScope{}
+		} else {
+			repoScope = repository.FactoryScope(scope.FactoryIDs)
+		}
+	}
+	stats, err := repairOrderService.GetStatistics(repoScope)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

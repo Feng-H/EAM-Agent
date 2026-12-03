@@ -6,6 +6,7 @@ import (
 	"time"
 
 	"github.com/ems/backend/internal/model"
+	"github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/internal/testdb"
 	"gorm.io/gorm"
 )
@@ -146,5 +147,50 @@ func TestGetFailureStats_PermissionDenied(t *testing.T) {
 
 	if _, err := rt.GetFailureStats(eq.ID, user); err == nil {
 		t.Error("Expected permission denied for different factory")
+	}
+}
+
+func TestGetOrdersByFilter_ZeroAndMultiFactoryScope(t *testing.T) {
+	rt, db, org1, admin := setupRepairToolTest(t)
+	org2 := testdb.SeedOrgNamed(t, db, "RF2")
+	org3 := testdb.SeedOrgNamed(t, db, "RF3")
+
+	eq1 := testdb.SeedEquipment(t, db, org1, "EQ-RO1")
+	eq2 := testdb.SeedEquipment(t, db, org2, "EQ-RO2")
+	eq3 := testdb.SeedEquipment(t, db, org3, "EQ-RO3")
+
+	seedOrder(t, db, admin.ID, eq1.ID, model.RepairPending)
+	seedOrder(t, db, admin.ID, eq2.ID, model.RepairPending)
+	seedOrder(t, db, admin.ID, eq3.ID, model.RepairPending)
+
+	// User with 0 factories must see 0 orders, not all orders.
+	noFacUser := model.User{BaseModel: model.BaseModel{ID: 9991}, Role: model.RoleEngineer}
+	orders, _, err := rt.GetOrdersByFilter(repository.RepairOrderFilter{Page: 1, PageSize: 50}, noFacUser)
+	if err != nil {
+		t.Fatalf("GetOrdersByFilter 0-factory: %v", err)
+	}
+	if len(orders) != 0 {
+		t.Fatalf("expected 0 orders for user with no factories, got %d", len(orders))
+	}
+
+	// User with 2 factories must see only those 2 factories, excluding org3.
+	multiUser := testdb.SeedUser(t, db, org1, "eng_multi_ro", model.RoleEngineer)
+	if err := db.Create(&model.UserFactory{UserID: multiUser.ID, FactoryID: org1.Factory.ID}).Error; err != nil {
+		t.Fatalf("grant f1: %v", err)
+	}
+	if err := db.Create(&model.UserFactory{UserID: multiUser.ID, FactoryID: org2.Factory.ID}).Error; err != nil {
+		t.Fatalf("grant f2: %v", err)
+	}
+	orders, _, err = rt.GetOrdersByFilter(repository.RepairOrderFilter{Page: 1, PageSize: 50}, multiUser)
+	if err != nil {
+		t.Fatalf("GetOrdersByFilter multi-factory: %v", err)
+	}
+	if len(orders) != 2 {
+		t.Fatalf("expected 2 orders for 2-factory user, got %d", len(orders))
+	}
+	for _, o := range orders {
+		if o.EquipmentID == eq3.ID {
+			t.Fatalf("multi-factory user leaked order from factory 3")
+		}
 	}
 }

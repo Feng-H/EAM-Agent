@@ -615,14 +615,15 @@ func ListEquipment(c *gin.Context) {
 	}
 
 	filter := &service.EquipmentFilter{
-		Code:       query.Code,
-		Name:       query.Name,
-		TypeID:     query.TypeID,
-		FactoryID:  query.FactoryID,
-		WorkshopID: query.WorkshopID,
-		Status:     query.Status,
-		Page:       query.Page,
-		PageSize:   query.PageSize,
+		Code:           query.Code,
+		Name:           query.Name,
+		TypeID:         query.TypeID,
+		FactoryID:      query.FactoryID,
+		WorkshopID:     query.WorkshopID,
+		Status:         query.Status,
+		LifecyclePhase: query.LifecyclePhase,
+		Page:           query.Page,
+		PageSize:       query.PageSize,
 	}
 
 	u, _ := currentUser(c)
@@ -632,10 +633,12 @@ func ListEquipment(c *gin.Context) {
 			c.JSON(http.StatusForbidden, gin.H{"error": "无权跨工厂查看其他工厂的设备资产"})
 			return
 		}
-		// A scoped user listing without a filter sees their whole scope.
-		if query.FactoryID == nil && len(scope.FactoryIDs) == 1 {
-			only := scope.FactoryIDs[0]
-			filter.FactoryID = &only
+		if query.FactoryID == nil {
+			if scope.FactoryIDs == nil {
+				filter.FactoryScope = repository.FactoryScope{}
+			} else {
+				filter.FactoryScope = repository.FactoryScope(scope.FactoryIDs)
+			}
 		}
 	}
 
@@ -826,16 +829,17 @@ func CreateEquipment(c *gin.Context) {
 	}
 
 	createReq := &service.CreateEquipmentRequest{
-		Code:                  req.Code,
-		Name:                  req.Name,
-		TypeID:                req.TypeID,
-		WorkshopID:            req.WorkshopID,
-		Spec:                  req.Spec,
-		PurchaseDate:          req.PurchaseDate,
-		Status:                req.Status,
+		Code:                   req.Code,
+		Name:                   req.Name,
+		TypeID:                 req.TypeID,
+		WorkshopID:             req.WorkshopID,
+		Spec:                   req.Spec,
+		PurchaseDate:           req.PurchaseDate,
+		Status:                 req.Status,
+		LifecyclePhase:         req.LifecyclePhase,
 		DedicatedMaintenanceID: req.DedicatedMaintenanceID,
-		PositionX:             req.PositionX,
-		PositionY:             req.PositionY,
+		PositionX:              req.PositionX,
+		PositionY:              req.PositionY,
 	}
 
 	equipment, err := equipmentService.Create(createReq)
@@ -872,16 +876,17 @@ func UpdateEquipment(c *gin.Context) {
 	}
 
 	updateReq := &service.UpdateEquipmentRequest{
-		Code:                  req.Code,
-		Name:                  req.Name,
-		TypeID:                req.TypeID,
-		WorkshopID:            req.WorkshopID,
-		Spec:                  req.Spec,
-		PurchaseDate:          req.PurchaseDate,
-		Status:                req.Status,
+		Code:                   req.Code,
+		Name:                   req.Name,
+		TypeID:                 req.TypeID,
+		WorkshopID:             req.WorkshopID,
+		Spec:                   req.Spec,
+		PurchaseDate:           req.PurchaseDate,
+		Status:                 req.Status,
+		LifecyclePhase:         req.LifecyclePhase,
 		DedicatedMaintenanceID: req.DedicatedMaintenanceID,
-		PositionX:             req.PositionX,
-		PositionY:             req.PositionY,
+		PositionX:              req.PositionX,
+		PositionY:              req.PositionY,
 	}
 
 	equipment, err := equipmentService.Update(uint(id), updateReq)
@@ -1035,6 +1040,7 @@ func equipmentToResponse(e *model.Equipment) dto.EquipmentResponse {
 		Spec:                    e.Spec,
 		PurchaseDate:            e.PurchaseDate,
 		Status:                  e.Status,
+		LifecyclePhase:          e.LifecyclePhase,
 		DedicatedMaintenanceID:  e.DedicatedMaintenanceID,
 		PositionX:               e.PositionX,
 		PositionY:               e.PositionY,
@@ -1076,6 +1082,11 @@ func currentUser(c *gin.Context) (model.User, bool) {
 	userID, ok := middleware.GetUserID(c)
 	if !ok {
 		return model.User{}, false
+	}
+	if repository.DB != nil {
+		if dbUser, err := repository.NewUserRepository().GetByID(userID); err == nil && dbUser != nil {
+			return *dbUser, true
+		}
 	}
 	role, _ := middleware.GetUserRole(c)
 	factoryID, _ := middleware.GetFactoryID(c)

@@ -41,6 +41,9 @@ func CreateLifecycleOrder(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if !canManageEquipmentRole(c) {
+		return
+	}
 	var req struct {
 		EquipmentID  uint   `json:"equipment_id" binding:"required"`
 		OrderType    string `json:"order_type" binding:"required"`
@@ -68,7 +71,8 @@ func ApproveLifecycleOrder(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
-	if !canManageEquipmentRole(c) {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
 		return
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
@@ -85,9 +89,21 @@ func ApproveLifecycleOrder(c *gin.Context) {
 	if !ok {
 		return
 	}
-	if !authz.Resolve(u).Allows(existing.FactoryID) {
+	scope := authz.Resolve(u)
+	if !scope.Allows(existing.FactoryID) {
 		c.JSON(http.StatusForbidden, gin.H{"error": "无权审批其他工厂的设备生命周期单据"})
 		return
+	}
+	if existing.OrderType == "transfer" && existing.ToWorkshopID != nil {
+		destWS, err := workshopService.GetByID(*existing.ToWorkshopID)
+		if err != nil {
+			handleServiceError(c, err)
+			return
+		}
+		if !scope.Allows(destWS.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "跨厂调拨审批需要同时具备源工厂与目标工厂权限"})
+			return
+		}
 	}
 	order, err := lifecycleService.ApproveOrder(uint(id), userID)
 	if err != nil {
@@ -103,7 +119,8 @@ func RejectLifecycleOrder(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
-	if !canManageEquipmentRole(c) {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
 		return
 	}
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)

@@ -122,15 +122,20 @@ Agent 接口使用统一信封：
 | GET | `/equipment/:id` | 设备详情 | 登录 |
 | GET | `/equipment/:id/qrcode` | 二维码（Base64 PNG） | 登录 |
 | GET | `/equipment/qr/:code` | 按二维码编码查设备 | 登录 |
-| POST/PUT/DELETE | `/equipment[/:id]` | 新增/编辑/删除 | admin、engineer |
-| POST/PUT/DELETE | `/equipment/types[/:id]` | 类型维护 | admin、engineer |
-| POST | `/equipment/:id/scrap` | 报废 | admin、engineer |
-| POST | `/equipment/:id/seal` | 封存（状态置 stopped） | admin、engineer |
-| POST | `/equipment/:id/enable` | 启用（状态置 running） | admin、engineer |
+| POST/PUT/DELETE | `/equipment[/:id]` | 新增/编辑/删除 | POST/PUT admin、supervisor、engineer；DELETE admin |
+| POST/PUT/DELETE | `/equipment/types[/:id]` | 类型维护 | admin、supervisor、engineer |
+| POST | `/equipment/:id/scrap` | 报废（同步双状态） | admin、supervisor、engineer |
+| POST | `/equipment/:id/seal` | 封存（`mothballed` + `stopped`） | admin、supervisor、engineer |
+| POST | `/equipment/:id/enable` | 启用（`in_service` + `running`） | admin、supervisor、engineer |
+| GET | `/equipment/lifecycle-orders` | 生命周期审批单列表 | 登录（按工厂过滤） |
+| POST | `/equipment/lifecycle-orders` | 发起生命周期单（验收/调拨/封存/启封/报废） | admin、supervisor、engineer |
+| POST | `/equipment/lifecycle-orders/:id/approve` | 审批通过（跨厂调拨需源+目标双工厂权限） | admin、supervisor |
+| POST | `/equipment/lifecycle-orders/:id/reject` | 审批驳回 | admin、supervisor |
 
-列表查询参数：`page`、`page_size`、`code`、`name`、`type_id`、`factory_id`、`workshop_id`、`status`。
+列表查询参数：`page`、`page_size`、`code`、`name`、`type_id`、`factory_id`、`workshop_id`、`status`、`lifecycle_phase`。
 
-设备状态：`running` / `stopped` / `maintenance` / `scrapped`。
+设备运行状态（`status`）：`running` / `stopped` / `maintenance` / `scrapped`。
+设备生命周期阶段（`lifecycle_phase`）：`commissioning` / `in_service` / `mothballed` / `scrapped`（`mothballed` / `scrapped` 设备禁止新建点检/维修单及自动派单，`scrapped` 不可逆转恢复）。
 
 设备对象还包含 `position_x` / `position_y`（产线布局看板上的摆放坐标，`0,0` 表示未设置，界面会自动排布）。创建/更新设备时可写入这两个字段；布局看板拖拽保存走的就是 `PUT /equipment/:id`。
 
@@ -144,6 +149,7 @@ Agent 接口使用统一信封：
 | GET | `/inspection/templates/:id` | 模板详情（含检查项） | 登录 |
 | POST/PUT/DELETE | `/inspection/templates[/:id]` | 模板维护 | admin、engineer |
 | POST/PUT/DELETE | `/inspection/items[/:id]` | 检查项维护 | admin、engineer |
+| POST | `/inspection/tasks/generate` | 批量生成点检任务（跳过封存/报废设备） | admin、engineer |
 | GET | `/inspection/tasks` | 任务列表（status/date_from/date_to/assigned_to） | 登录 |
 | GET | `/inspection/tasks/:id` | 任务详情 | 登录 |
 | GET | `/inspection/my-tasks` | 我的任务 | 登录 |
@@ -188,17 +194,19 @@ Agent 接口使用统一信封：
 
 | 方法 | 路径 | 说明 | 角色 |
 |---|---|---|---|
-| GET | `/repair/orders` | 工单列表（status/priority/assigned_to/date_from/date_to） | 登录 |
-| POST | `/repair/orders` | 创建报修 | 登录 |
-| GET | `/repair/orders/:id` | 工单详情（含日志） | 登录 |
-| POST | `/repair/orders/:id/assign` | 派单 | 登录（按组织约定） |
-| POST | `/repair/orders/:id/start` | 开始维修（可带 GPS） | 登录 |
-| POST | `/repair/orders/:id/update` | 提交维修结果 | 登录 |
-| POST | `/repair/orders/:id/confirm` | 报修人确认/驳回 | 登录 |
+| GET | `/repair/orders` | 工单列表（status/priority/assigned_to/date_from/date_to） | 登录（按工厂过滤） |
+| POST | `/repair/orders` | 创建报修（含 SLA 期限；可选自动派单） | 登录（所属工厂） |
+| POST | `/repair/orders/auto-assign` | 批量自动派单 | admin、supervisor、engineer |
+| POST | `/repair/orders/check-sla` | 手动触发 SLA 超时扫描升级 | admin、supervisor、engineer |
+| GET | `/repair/orders/:id` | 工单详情（含日志） | 登录（所属工厂） |
+| POST | `/repair/orders/:id/assign` | 派单 | admin、supervisor、engineer |
+| POST | `/repair/orders/:id/start` | 开始维修（可带 GPS） | admin、supervisor、engineer、maintenance |
+| POST | `/repair/orders/:id/update` | 提交维修结果 | admin、supervisor、engineer、maintenance |
+| POST | `/repair/orders/:id/confirm` | 报修人确认/驳回 | 登录（所属工厂） |
 | POST | `/repair/orders/:id/audit` | 审核（通过即关单） | admin、engineer、supervisor |
 | GET | `/repair/my-tasks` | 我的维修任务 | 登录 |
 | GET | `/repair/my-stats` | 我的统计 | 登录 |
-| GET | `/repair/statistics` | 全局统计 | 登录 |
+| GET | `/repair/statistics` | 工单统计 | 登录（按工厂过滤） |
 
 创建报修：
 
@@ -268,14 +276,22 @@ Agent 接口使用统一信封：
 | 方法 | 路径 | 说明 | 角色 |
 |---|---|---|---|
 | GET | `/spareparts` | 备件目录 | 登录 |
-| POST/PUT/DELETE | `/spareparts[/:id]` | 目录维护 | POST/PUT admin、engineer；DELETE admin |
+| POST/PUT/DELETE | `/spareparts[/:id]` | 目录维护 | POST/PUT admin、supervisor、engineer；DELETE admin |
 | GET | `/spareparts/inventory` | 工厂库存 | 登录 |
-| POST | `/spareparts/stock-in` | 入库 | admin、engineer |
-| POST | `/spareparts/stock-out` | 出库 | 登录 |
+| POST | `/spareparts/stock-in` | 入库 | admin、supervisor、engineer |
+| POST | `/spareparts/stock-out` | 出库 | admin、supervisor、engineer、maintenance |
 | GET | `/spareparts/alerts` | 低库存预警 | 登录 |
 | GET | `/spareparts/consumptions` | 消耗记录 | 登录 |
-| POST | `/spareparts/consumptions` | 记录消耗 | 登录 |
+| POST | `/spareparts/consumptions` | 记录消耗（委托 `StockOut` 扣库存并写流水） | admin、supervisor、engineer、maintenance |
 | GET | `/spareparts/statistics` | 统计 | 登录 |
+| GET | `/spareparts/requisitions` | 备件申购单列表 | 登录（按工厂过滤） |
+| POST | `/spareparts/requisitions` | 发起备件申购 | admin、supervisor、engineer |
+| POST | `/spareparts/requisitions/:id/approve` | 审批通过申购单 | admin、supervisor |
+| POST | `/spareparts/requisitions/:id/reject` | 驳回申购单 | admin、supervisor |
+| POST | `/spareparts/requisitions/:id/receive` | 申购入库收货（支持分批，禁止超收） | admin、supervisor、engineer |
+| GET | `/spareparts/transfers` | 跨厂备件调拨列表 | 登录（按工厂过滤） |
+| POST | `/spareparts/transfers` | 发起跨厂调出（扣源厂库存，不写消耗统计） | admin、supervisor、engineer |
+| POST | `/spareparts/transfers/:id/receive` | 确认跨厂调入收货（校验目标工厂权限） | admin、supervisor、engineer |
 
 入库 / 出库：
 
@@ -341,6 +357,19 @@ Agent 接口使用统一信封：
 | PUT | `/agent/knowledge/:id/status` | 审核知识草稿 |
 | POST | `/agent/subscribe` | 创建事件订阅 |
 | GET | `/agent/subscriptions` | 订阅列表 |
+| GET | `/agent/proposals` | Agent 写操作提案列表（按工厂过滤） |
+| POST | `/agent/proposals` | 创建操作提案（服务端按 `action_type` 锁定最低角色） |
+| POST | `/agent/proposals/:id/confirm` | 确认并执行提案 |
+| POST | `/agent/proposals/:id/reject` | 驳回提案 |
+
+### 11.1 站内通知中心
+
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/notifications` | 通知列表（支持 `unread_only`、`limit`） |
+| GET | `/notifications/unread-count` | 未读通知数 |
+| PUT | `/notifications/:id/read` | 标记单条已读 |
+| PUT | `/notifications/read-all` | 全部标为已读 |
 
 对话请求：
 
@@ -350,7 +379,7 @@ Agent 接口使用统一信封：
 
 响应包含回答、`trace_id`、证据卡片与会话 ID。
 
-> 知识草稿列表当前仅 `admin` 可访问（控制器判断 `admin` / `manager`，而 `manager` 不是系统角色）。
+> 知识草稿审核与技能维护允许 `admin`、`supervisor` 访问。
 
 ---
 
@@ -370,7 +399,7 @@ Agent 接口使用统一信封：
 { "name": "get_equipment_health", "arguments": { "equipment_id": 1024 } }
 ```
 
-### 12.1 工具清单（19 个）
+### 12.1 工具清单（20 个）
 
 | 工具 | 用途 | 必填参数 | Scope |
 |---|---|---|---|
@@ -386,9 +415,10 @@ Agent 接口使用统一信封：
 | `get_failure_distribution` | 按设备类型的故障分布 | `equipment_type_id` | `read:repair` |
 | `get_repair_costs` | 累计维修成本 | `equipment_id` | `read:repair` |
 | `get_cost_analysis` | 同上（别名） | `equipment_id` | `read:repair` |
-| `report_repair` | 创建报修工单 | `equipment_id`、`fault_description` | `write:repair` |
-| `update_repair_progress` | 记录维修进度 | `order_id`、`progress_note` | `write:repair` |
-| `close_repair_order` | 结案关单（按状态机） | `order_id`、`solution` | `write:repair` |
+| `report_repair` | 创建报修工单（走 `CreateOrder` 含 SLA/通知） | `equipment_id`、`fault_description` | `write:repair` |
+| `assign_repair` | 生成派单确认提案（`pending_confirmation`） | `order_id`、`assign_to` | `write:repair` |
+| `update_repair_progress` | 生成进度更新确认提案（`pending_confirmation`） | `order_id`、`progress_note` | `write:repair` |
+| `close_repair_order` | 生成关单审核确认提案（`pending_confirmation`） | `order_id`、`solution` | `write:repair` |
 | `get_maintenance_compliance` | 点检/保养依从性 | `equipment_id` | `read:maintenance` |
 | `get_spare_part_inventory` | 工厂备件余量与预警 | `spare_part_id` | `read:sparepart` |
 | `search_manual_knowledge` | 知识库 + 手册混合检索 | `query` | `read:knowledge` |
@@ -439,4 +469,4 @@ curl -s -X POST "$BASE/agent/tools/call" \
   -d '{"name":"get_equipment_health","arguments":{"equipment_id":1024}}' | jq
 ```
 
-> 仓库当前的 Swagger 只保留了 `/swagger/*` 路由，未生成 spec 文件；以本文档与实际路由为准。
+> 本文档为接口真实契约真源；未单独维护 Swagger spec 文件。

@@ -150,25 +150,39 @@ func (r *RepairOrderRepository) GetByAssignee(assigneeID uint) ([]model.RepairOr
 	return orders, err
 }
 
+func (r *RepairOrderRepository) scopedOrders(scope FactoryScope) *gorm.DB {
+	q := r.db.Model(&model.RepairOrder{})
+	if !scope.IsUnrestricted() {
+		q = q.Joins("JOIN equipment ON repair_orders.equipment_id = equipment.id").
+			Joins("JOIN workshops ON equipment.workshop_id = workshops.id")
+		if len(scope) == 0 {
+			q = q.Where("1 = 0")
+		} else {
+			q = q.Where("workshops.factory_id IN ?", []uint(scope))
+		}
+	}
+	return q
+}
+
 // Get statistics
-func (r *RepairOrderRepository) GetStatistics() (map[string]int64, error) {
+func (r *RepairOrderRepository) GetStatistics(scope FactoryScope) (map[string]int64, error) {
 	stats := make(map[string]int64)
 
 	var total, pending, inProgress, completed, todayCompleted, todayCreated int64
-	r.db.Model(&model.RepairOrder{}).Count(&total)
-	r.db.Model(&model.RepairOrder{}).Where("status = ?", "pending").Count(&pending)
-	r.db.Model(&model.RepairOrder{}).Where("status IN ?", []string{"assigned", "in_progress", "testing"}).Count(&inProgress)
-	r.db.Model(&model.RepairOrder{}).Where("status = ?", "closed").Count(&completed)
+	r.scopedOrders(scope).Count(&total)
+	r.scopedOrders(scope).Where("repair_orders.status = ?", "pending").Count(&pending)
+	r.scopedOrders(scope).Where("repair_orders.status IN ?", []string{"assigned", "in_progress", "testing"}).Count(&inProgress)
+	r.scopedOrders(scope).Where("repair_orders.status = ?", "closed").Count(&completed)
 
 	// Today completed
 	today := time.Now().Format("2006-01-02")
-	r.db.Model(&model.RepairOrder{}).
-		Where("status = ? AND DATE(closed_at) = ?", "closed", today).
+	r.scopedOrders(scope).
+		Where("repair_orders.status = ? AND DATE(repair_orders.closed_at) = ?", "closed", today).
 		Count(&todayCompleted)
 
 	// Today created
-	r.db.Model(&model.RepairOrder{}).
-		Where("DATE(created_at) = ?", today).
+	r.scopedOrders(scope).
+		Where("DATE(repair_orders.created_at) = ?", today).
 		Count(&todayCreated)
 
 	stats["total"] = total
@@ -216,21 +230,21 @@ func (r *RepairOrderRepository) GetUserStatistics(userID uint) (map[string]int64
 }
 
 // Calculate average repair time (in hours)
-func (r *RepairOrderRepository) GetAvgRepairTime() (float64, error) {
+func (r *RepairOrderRepository) GetAvgRepairTime(scope FactoryScope) (float64, error) {
 	var avgHours float64
-	err := r.db.Model(&model.RepairOrder{}).
-		Select("AVG(EXTRACT(EPOCH FROM (closed_at - created_at)) / 3600)").
-		Where("status = ? AND closed_at IS NOT NULL", "closed").
+	err := r.scopedOrders(scope).
+		Select("COALESCE(AVG(EXTRACT(EPOCH FROM (repair_orders.closed_at - repair_orders.created_at)) / 3600), 0)").
+		Where("repair_orders.status = ? AND repair_orders.closed_at IS NOT NULL", "closed").
 		Scan(&avgHours).Error
 	return avgHours, err
 }
 
 // Calculate average response time (in minutes) from created to started
-func (r *RepairOrderRepository) GetAvgResponseTime() (float64, error) {
+func (r *RepairOrderRepository) GetAvgResponseTime(scope FactoryScope) (float64, error) {
 	var avgMinutes float64
-	err := r.db.Model(&model.RepairOrder{}).
-		Select("AVG(EXTRACT(EPOCH FROM (started_at - created_at)) / 60)").
-		Where("started_at IS NOT NULL").
+	err := r.scopedOrders(scope).
+		Select("COALESCE(AVG(EXTRACT(EPOCH FROM (repair_orders.started_at - repair_orders.created_at)) / 60), 0)").
+		Where("repair_orders.started_at IS NOT NULL").
 		Scan(&avgMinutes).Error
 	return avgMinutes, err
 }
