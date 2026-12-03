@@ -15,15 +15,15 @@
 
 | 模块 | 关键能力 |
 |---|---|
-| 设备台账 | 基地/工厂/车间三级组织、设备类型、二维码、财务字段、责任维修工、封存/报废 |
-| 点检 | 类型模板、周期任务、扫码 + GPS 执行、NG **自动报修** |
-| 维修 | **七态闭环**（待派单→已派单→维修中→待测试→待审核→已审核→已关闭）、人工派单、备件成本、一键转知识库 |
+| 设备台账 | 基地/工厂/车间三级组织、车间平面图（`/layout`）、二维码、财务字段、**正交生命周期审批**（验收/调拨/封存/启封/报废） |
+| 点检 | 类型模板、周期任务、扫码 + GPS 执行、NG **自动报修**（封存/报废设备自动跳过） |
+| 维修 | **七态闭环**（待派单→已派单→维修中→待测试→待审核→已审核→已关闭）、**规则自动派单**、**SLA 超时升级**、备件成本、一键转知识库 |
 | 保养 | 一级/二级计划、按周期生成任务、现场执行、NG 自动报修 |
-| 备件 | 目录、按工厂库存、出入库流水、安全库存预警、工单消耗归集 |
-| 分析 | 管理驾驶舱：MTTR/MTBF、可用率、完成率、故障 TOP、可靠性排名、30 天趋势、多工厂筛选 |
+| 备件 | 目录、按工厂库存、出入库流水、安全库存预警、**备件申购审批入库**、**跨厂两步调拨**、工单消耗归集 |
+| 分析 | 管理驾驶舱：MTTR/MTBF、可用率、完成率、故障 TOP、可靠性排名、30 天趋势、多工厂/基地筛选 |
 | 知识库 | 故障→原因→方案文章、检索、PDF 手册上传与分片、混合 RAG（专家 1.0 / 手册 0.8） |
-| AI 助手 | 多轮对话、技能 SOP、维修/保养审计、RUL/TCO/亚健康/退役评估、证据链、知识草稿审核 |
-| Agent 平台 | MCP 工具发现与调用、哈希 API Key + Scope + 频控、Webhook 事件推送、工厂级隔离 |
+| AI 助手 | 多轮对话、技能 SOP、维修/保养审计、RUL/TCO/亚健康/退役评估、证据链、**动态工况面板**、知识草稿审核 |
+| Agent 平台 | MCP 工具发现与调用、哈希 API Key + Scope + 频控、**HMAC-SHA256 签名 Webhook**、**Human-in-the-loop 提案确认**、站内消息中心 |
 | 飞书 | 每用户独立机器人、Webhook 校验、账号绑定、对话转 Agent |
 
 ## 角色
@@ -89,7 +89,9 @@ curl -X POST http://localhost:3000/api/v1/auth/login \
 | [MCP 接入](./docs/MCP_GUIDE.md) | Claude Desktop / Cursor 等客户端的 SSE 与 stdio 接入 |
 | [Agent 集成](./docs/AGENT_INTEGRATION.md) | 工具发现、API Key 生命周期、Webhook、RAG、Skill |
 | [Agent 架构](./docs/AGENT_ARCHITECTURE.md) | 双路径运行、工具注册表、技能系统、反思学习 |
-| [GLOSSARY](./GLOSSARY.md) | 领域词汇：Base/Factory/Workshop、七态、Scope、Evidence… |
+| [GLOSSARY](./GLOSSARY.md) | 领域词汇：Base/Factory/Workshop、生命周期阶段 vs 运行状态、七态、SLA、Agent 提案… |
+| [演进路线图](./docs/ROADMAP.md) | P0–P2 需求、架构演进与验收清单 |
+| [ADR-0002](./docs/adr/0002-equipment-lifecycle-and-agent-proposals.md) | 设备正交双状态与 Agent 提案人工确认架构决策 |
 | [已知问题](./docs/KNOWN_ISSUES.md) | 已核实但未修复的问题与验证方式 |
 | [CHANGELOG](./CHANGELOG.md) | 版本变更 |
 | [AGENTS.md](./AGENTS.md) | 开发规范、工程门禁、测试与 CI 约定 |
