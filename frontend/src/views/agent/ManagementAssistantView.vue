@@ -24,7 +24,16 @@
         </div>
 
         <div class="nav-group">
-          <div class="group-title">自主学习中心</div>
+          <div class="group-title">自主学习与确认</div>
+          <div
+            class="nav-item"
+            :class="{ active: activeMode === 'proposals' }"
+            @click="activeMode = 'proposals'; loadProposals()"
+          >
+            <el-icon><Finished /></el-icon>
+            <span>操作提案</span>
+            <el-badge v-if="pendingProposalCount > 0" :value="pendingProposalCount" class="badge" />
+          </div>
           <div 
             class="nav-item" 
             :class="{ active: activeMode === 'knowledge' }"
@@ -150,6 +159,63 @@
               <template #default="{row}">
                 <el-button type="success" link @click="confirmKnowledge(row.id)">确认入库</el-button>
                 <el-button type="danger" link @click="rejectKnowledge(row.id)">拒绝</el-button>
+              </template>
+            </el-table-column>
+          </el-table>
+        </div>
+
+        <!-- 模式4：Agent 操作提案确认台 -->
+        <div v-if="activeMode === 'proposals'" class="knowledge-audit p-20">
+          <div class="section-header" style="display: flex; justify-content: space-between; align-items: center; gap: 12px;">
+            <div>
+              <h3>Agent 操作提案确认台</h3>
+              <p class="text-tertiary">高风险写操作（派单、进度变更、关单）需经授权人员确认后执行。</p>
+            </div>
+            <div style="display: flex; align-items: center; gap: 8px;">
+              <el-select v-model="proposalStatusFilter" size="small" style="width: 120px" @change="loadProposals">
+                <el-option label="待确认" value="pending" />
+                <el-option label="已确认" value="confirmed" />
+                <el-option label="已驳回" value="rejected" />
+                <el-option label="已过期" value="expired" />
+                <el-option label="全部" value="" />
+              </el-select>
+              <el-button size="small" @click="loadProposals" :loading="proposalsLoading">刷新</el-button>
+            </div>
+          </div>
+          <el-table :data="proposals" v-loading="proposalsLoading" stripe class="mt-20">
+            <el-table-column prop="id" label="ID" width="65" />
+            <el-table-column prop="title" label="提案标题" min-width="160" />
+            <el-table-column prop="action_type" label="动作" width="140">
+              <template #default="{ row }">
+                <el-tag size="small">{{ proposalActionText(row.action_type) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column prop="required_role" label="最低角色" width="100" />
+            <el-table-column prop="summary" label="摘要/参数" min-width="200" show-overflow-tooltip>
+              <template #default="{ row }">
+                <div>{{ row.summary || '-' }}</div>
+                <div class="text-tertiary" style="font-size: 11px;">{{ row.payload_json }}</div>
+              </template>
+            </el-table-column>
+            <el-table-column prop="status" label="状态" width="95">
+              <template #default="{ row }">
+                <el-tag size="small" :type="proposalStatusType(row.status)">{{ proposalStatusText(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="过期时间" width="150">
+              <template #default="{ row }">{{ formatDateTime(row.expires_at) }}</template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <template v-if="row.status === 'pending'">
+                  <el-button type="success" link :loading="actingProposalId === row.id" @click="handleConfirmProposal(row.id)">
+                    确认执行
+                  </el-button>
+                  <el-button type="danger" link :loading="actingProposalId === row.id" @click="handleRejectProposal(row.id)">
+                    驳回
+                  </el-button>
+                </template>
+                <span v-else class="text-tertiary" style="font-size: 12px;">{{ row.result_message || '-' }}</span>
               </template>
             </el-table-column>
           </el-table>
@@ -303,7 +369,7 @@
 
 <script setup lang="ts">
 import { ref, computed, onMounted, nextTick } from 'vue'
-import { ChatDotRound, CircleCheck, Reading, Connection } from '@element-plus/icons-vue'
+import { ChatDotRound, CircleCheck, Reading, Connection, Finished } from '@element-plus/icons-vue'
 import { useAuthStore } from '@/stores/auth'
 import { equipmentApi, type EquipmentType } from '@/api/equipment'
 import { agentApi, type ConversationResponse, type AgentKnowledge } from '@/api/agent'
@@ -402,6 +468,11 @@ const conversations = ref<ConversationResponse[]>([])
 const messages = ref<any[]>([])
 const knowledgeDrafts = ref<AgentKnowledge[]>([])
 const draftCount = ref(0)
+const proposals = ref<any[]>([])
+const pendingProposalCount = ref(0)
+const proposalStatusFilter = ref('pending')
+const proposalsLoading = ref(false)
+const actingProposalId = ref<number | null>(null)
 const skillCount = ref(0)
 const equipmentTypes = ref<EquipmentType[]>([])
 const equipmentList = ref<any[]>([])
@@ -565,6 +636,79 @@ function scrollToBottom() {
 }
 
 function formatDate(d: string) { return d ? new Date(d).toLocaleDateString() : '' }
+function formatDateTime(d?: string) { return d ? new Date(d).toLocaleString('zh-CN') : '-' }
+
+function proposalActionText(action: string) {
+  const map: Record<string, string> = {
+    create_repair: '创建维修工单',
+    assign_repair: '指派维修工',
+    update_repair_progress: '记录维修进度',
+    close_repair_order: '审核关单',
+  }
+  return map[action] || action
+}
+
+function proposalStatusText(status: string) {
+  const map: Record<string, string> = {
+    pending: '待确认',
+    confirming: '执行中',
+    confirmed: '已确认',
+    rejected: '已驳回',
+    expired: '已过期',
+  }
+  return map[status] || status
+}
+
+function proposalStatusType(status: string): 'warning' | 'success' | 'danger' | 'info' {
+  if (status === 'pending' || status === 'confirming') return 'warning'
+  if (status === 'confirmed') return 'success'
+  if (status === 'rejected') return 'danger'
+  return 'info'
+}
+
+async function loadProposals() {
+  proposalsLoading.value = true
+  try {
+    const res = await agentApi.listProposals(proposalStatusFilter.value || undefined)
+    proposals.value = res.data?.items || []
+    if (proposalStatusFilter.value === 'pending') {
+      pendingProposalCount.value = proposals.value.length
+    } else {
+      const pendingRes = await agentApi.listProposals('pending')
+      pendingProposalCount.value = (pendingRes.data?.items || []).length
+    }
+  } catch (e) {
+    console.error('Failed to load proposals', e)
+  } finally {
+    proposalsLoading.value = false
+  }
+}
+
+async function handleConfirmProposal(id: number) {
+  actingProposalId.value = id
+  try {
+    const res = await agentApi.confirmProposal(id)
+    ElMessage.success(res.data?.result_message || '提案已确认执行')
+    await loadProposals()
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.error || '确认执行失败')
+  } finally {
+    actingProposalId.value = null
+  }
+}
+
+async function handleRejectProposal(id: number) {
+  actingProposalId.value = id
+  try {
+    await agentApi.rejectProposal(id)
+    ElMessage.success('提案已驳回')
+    await loadProposals()
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.error || '驳回失败')
+  } finally {
+    actingProposalId.value = null
+  }
+}
 
 onMounted(async () => {
   try {
@@ -575,6 +719,7 @@ onMounted(async () => {
   }
   loadConversations()
   loadDrafts()
+  loadProposals()
   loadSkills()
   try {
     const eqRes = await equipmentApi.getList({ page: 1, page_size: 20 })

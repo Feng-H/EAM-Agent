@@ -15,6 +15,7 @@ export interface Factory {
   base_name?: string
   code: string
   name: string
+  auto_assign_enabled?: boolean
   created_at: string
   updated_at: string
 }
@@ -90,9 +91,9 @@ export const orgApi = {
   // Factories
   getFactories: (baseId?: number) =>
     request.get<Factory[]>('/organization/factories', { params: baseId ? { base_id: baseId } : {} }),
-  createFactory: (data: { base_id: number; code: string; name: string }) =>
+  createFactory: (data: { base_id: number; code: string; name: string; auto_assign_enabled?: boolean }) =>
     request.post<Factory>('/organization/factories', data),
-  updateFactory: (id: number, data: { base_id: number; code: string; name: string }) =>
+  updateFactory: (id: number, data: { base_id: number; code: string; name: string; auto_assign_enabled?: boolean }) =>
     request.put(`/organization/factories/${id}`, data),
   deleteFactory: (id: number) => request.delete(`/organization/factories/${id}`),
 

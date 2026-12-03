@@ -6,7 +6,7 @@
 |---|---|---|---|
 | 1 | `docs/AGENT_INTEGRATION.md` 中部分示例（工具清单、目录结构）是节选，完整清单以代码与 [API 参考](./API_REFERENCE.md#12-agent-工具mcp-ready) 为准 | 文档可能与代码不完全同步 | 见 `backend/internal/agent/service/agent.go` 的 `toolRegistry.Register` |
 | 2 | 种子账号和自助申请账号的 `must_change_password` 默认是 `true`（模型列默认值） | 公开演示需在种子后显式清标志（见 [部署手册 §11](./DEPLOYMENT.md#11-演示环境内部)）；生产环境应保留并要求改密 | `grep -n 'MustChangePassword' backend/internal/model/model.go` |
-| 3 | P1/P2 新能力的前端界面尚未全部上线（当前仅后端 API 就绪：PC `AgentProposal` 确认台、工厂 `auto_assign_enabled` 开关与工单 SLA 展示、H5 消息中心、生命周期审批页、备件申购/跨厂调拨页面与保养领用备件） | 需通过 API 或后续 Stage 2/3 前端 PR 补齐 | 见 `frontend/src/api/` 与 [演进路线图](./ROADMAP.md) |
+| 3 | P2 新能力的前端界面与保养领用备件尚未全部上线（生命周期审批页、备件申购/跨厂调拨页、保养执行领用备件前后端） | 需通过 API 或后续 Stage 3 前端 PR 补齐 | 见 `frontend/src/api/` 与 [演进路线图](./ROADMAP.md) |
 
 ## 说明
 

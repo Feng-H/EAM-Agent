@@ -49,6 +49,13 @@
                   <el-tag size="small" type="info">{{ row.base_name || '未关联' }}</el-tag>
                 </template>
               </el-table-column>
+              <el-table-column prop="auto_assign_enabled" label="报修自动派单" width="130" align="center">
+                <template #default="{ row }">
+                  <el-tag size="small" :type="row.auto_assign_enabled ? 'success' : 'info'">
+                    {{ row.auto_assign_enabled ? '已开启' : '未开启' }}
+                  </el-tag>
+                </template>
+              </el-table-column>
               <el-table-column label="操作" width="160" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button size="small" link type="primary" @click="editFactory(row)">编辑</el-button>
@@ -112,6 +119,9 @@
         <el-form-item label="工厂名称" prop="name">
           <el-input v-model="factoryForm.name" placeholder="如: 苏州工厂" />
         </el-form-item>
+        <el-form-item label="自动派单">
+          <el-switch v-model="factoryForm.auto_assign_enabled" active-text="开启" inactive-text="关闭" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="showFactoryDialog = false">取消</el-button>
@@ -166,7 +176,12 @@ const baseRules: FormRules = {
 const showFactoryDialog = ref(false)
 const editingFactory = ref<Factory | null>(null)
 const factoryFormRef = ref<FormInstance>()
-const factoryForm = reactive({ base_id: undefined as number | undefined, code: '', name: '' })
+const factoryForm = reactive({
+  base_id: undefined as number | undefined,
+  code: '',
+  name: '',
+  auto_assign_enabled: false,
+})
 const factoryRules: FormRules = {
   base_id: [{ required: true, message: '请选择基地', trigger: 'change' }],
   code: [{ required: true, message: '请输入编号', trigger: 'blur' }],
@@ -274,6 +289,7 @@ function editFactory(row: Factory) {
   factoryForm.base_id = row.base_id
   factoryForm.code = row.code
   factoryForm.name = row.name
+  factoryForm.auto_assign_enabled = !!row.auto_assign_enabled
   showFactoryDialog.value = true
 }
 
@@ -306,6 +322,7 @@ function resetFactoryForm() {
   factoryForm.base_id = undefined
   factoryForm.code = ''
   factoryForm.name = ''
+  factoryForm.auto_assign_enabled = false
   factoryFormRef.value?.clearValidate()
 }
 

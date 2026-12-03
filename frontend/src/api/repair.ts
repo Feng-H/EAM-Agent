@@ -31,6 +31,10 @@ export interface RepairOrder {
   completed_at?: string
   confirmed_at?: string
   audited_at?: string
+  response_deadline?: string
+  resolution_deadline?: string
+  sla_breached_at?: string
+  escalation_level?: number
 }
 
 export interface RepairOrderListResponse {
@@ -146,6 +150,14 @@ export const repairOrderApi = {
 
   auditRepair: (id: number, data: AuditRepairRequest) =>
     request.post(`/repair/orders/${id}/audit`, data),
+
+  autoAssign: (limit?: number) =>
+    request.post<{ assigned_count: number; order_ids: number[] }>('/repair/orders/auto-assign', null, {
+      params: limit ? { limit } : {},
+    }),
+
+  checkSLA: () =>
+    request.post<{ escalated_count: number }>('/repair/orders/check-sla'),
 
   getMyTasks: () => request.get<RepairOrder[]>('/repair/my-tasks'),
 

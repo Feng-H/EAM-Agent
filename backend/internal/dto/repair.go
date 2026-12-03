@@ -50,11 +50,15 @@ type RepairOrderResponse struct {
 	LaborCost        float64      `json:"labor_cost,omitempty"`
 	OtherCost        float64      `json:"other_cost,omitempty"`
 	DowntimeLoss     float64      `json:"downtime_loss,omitempty"`
-	CreatedAt        time.Time    `json:"created_at"`
-	StartedAt        *time.Time   `json:"started_at,omitempty"`
-	CompletedAt      *time.Time   `json:"completed_at,omitempty"`
-	ConfirmedAt      *time.Time   `json:"confirmed_at,omitempty"`
-	AuditedAt        *time.Time   `json:"audited_at,omitempty"`
+	CreatedAt          time.Time    `json:"created_at"`
+	StartedAt          *time.Time   `json:"started_at,omitempty"`
+	CompletedAt        *time.Time   `json:"completed_at,omitempty"`
+	ConfirmedAt        *time.Time   `json:"confirmed_at,omitempty"`
+	AuditedAt          *time.Time   `json:"audited_at,omitempty"`
+	ResponseDeadline   *time.Time   `json:"response_deadline,omitempty"`
+	ResolutionDeadline *time.Time   `json:"resolution_deadline,omitempty"`
+	SLABreachedAt      *time.Time   `json:"sla_breached_at,omitempty"`
+	EscalationLevel    int          `json:"escalation_level"`
 }
 
 // RepairOrderListResponse represents a paginated list of repair orders

@@ -263,3 +263,39 @@ func TestGenerateInspectionTasksHandler(t *testing.T) {
 		t.Fatalf("expected CreatedCount=1, got %d", resp.CreatedCount)
 	}
 }
+
+func TestFactoryAutoAssignAndOrderSLAExposed(t *testing.T) {
+	db, org1 := initTestHandlers(t)
+	admin := testdb.SeedUser(t, db, org1, "admin_dto", model.RoleAdmin)
+	eq := testdb.SeedEquipment(t, db, org1, "EQ-DTO")
+
+	enabled := true
+	wUpd := runHandler(http.MethodPut, fmt.Sprintf("/organization/factories/%d", org1.Factory.ID), dto.FactoryRequest{
+		BaseID:            org1.Base.ID,
+		Code:              org1.Factory.Code,
+		Name:              org1.Factory.Name,
+		AutoAssignEnabled: &enabled,
+	}, admin, UpdateFactory, gin.Param{Key: "id", Value: fmt.Sprintf("%d", org1.Factory.ID)})
+	if wUpd.Code != http.StatusOK {
+		t.Fatalf("expected 200 updating factory, got %d (%s)", wUpd.Code, wUpd.Body.String())
+	}
+	var facResp dto.FactoryResponse
+	_ = json.Unmarshal(wUpd.Body.Bytes(), &facResp)
+	if !facResp.AutoAssignEnabled {
+		t.Fatal("expected AutoAssignEnabled=true in FactoryResponse")
+	}
+
+	wOrder := runHandler(http.MethodPost, "/repair/orders", dto.CreateRepairRequest{
+		EquipmentID:      eq.ID,
+		FaultDescription: "sla fields check",
+		Priority:         1,
+	}, admin, CreateRepairOrder)
+	if wOrder.Code != http.StatusCreated {
+		t.Fatalf("expected 201 creating order, got %d (%s)", wOrder.Code, wOrder.Body.String())
+	}
+	var orderResp dto.RepairOrderResponse
+	_ = json.Unmarshal(wOrder.Body.Bytes(), &orderResp)
+	if orderResp.ResponseDeadline == nil || orderResp.ResolutionDeadline == nil {
+		t.Fatalf("expected SLA deadlines in RepairOrderResponse, got %+v", orderResp)
+	}
+}

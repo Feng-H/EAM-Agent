@@ -5,6 +5,12 @@
         <div class="card-header">
           <span>维修工单管理</span>
           <div class="header-actions">
+            <el-button v-if="canAssign" type="warning" plain @click="handleAutoAssign" :loading="autoAssigning">
+              一键自动派单
+            </el-button>
+            <el-button v-if="canAssign" plain @click="handleCheckSLA" :loading="checkingSLA">
+              SLA 扫描
+            </el-button>
             <el-button type="primary" @click="reportVisible = true">
               <el-icon><Plus /></el-icon>
               报修申请
@@ -111,6 +117,14 @@
             </el-tag>
           </template>
         </el-table-column>
+        <el-table-column label="SLA / 升级" width="130" align="center">
+          <template #default="{ row }">
+            <el-tag v-if="getSLAInfo(row).tag" :type="getSLAInfo(row).type" size="small">
+              {{ getSLAInfo(row).tag }}
+            </el-tag>
+            <span v-else class="text-muted">-</span>
+          </template>
+        </el-table-column>
         <el-table-column prop="created_at" label="报修时间" width="160">
           <template #default="{ row }">
             {{ formatDateTime(row.created_at) }}
@@ -213,6 +227,17 @@
           </el-descriptions-item>
           <el-descriptions-item label="报修时间" :span="2">
             {{ formatDateTime(currentOrder.created_at) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="响应期限" v-if="currentOrder.response_deadline">
+            {{ formatDateTime(currentOrder.response_deadline) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="解决期限" v-if="currentOrder.resolution_deadline">
+            {{ formatDateTime(currentOrder.resolution_deadline) }}
+          </el-descriptions-item>
+          <el-descriptions-item label="SLA 状态" :span="2" v-if="getSLAInfo(currentOrder).tag">
+            <el-tag :type="getSLAInfo(currentOrder).type" size="small">
+              {{ getSLAInfo(currentOrder).tag }}
+            </el-tag>
           </el-descriptions-item>
           <el-descriptions-item label="故障描述" :span="2">
             {{ currentOrder.fault_description }}
@@ -338,6 +363,8 @@ const dateRange = ref<[string, string] | null>(null)
 const showDetailDialog = ref(false)
 const assignDialogVisible = ref(false)
 const assigning = ref(false)
+const autoAssigning = ref(false)
+const checkingSLA = ref(false)
 
 // Dialog visibility
 const reportVisible = ref(false)
@@ -383,6 +410,51 @@ const loadTechnicians = async () => {
 
 const formatDateTime = (dateStr: string) => {
   return new Date(dateStr).toLocaleString('zh-CN')
+}
+
+const getSLAInfo = (order: RepairOrder): { tag: string; type: 'success' | 'warning' | 'danger' | 'info' } => {
+  if (order.status === 'closed' || order.status === 'audited') {
+    return order.escalation_level ? { tag: `曾升级(L${order.escalation_level})`, type: 'info' } : { tag: '已闭环', type: 'success' }
+  }
+  if ((order.escalation_level || 0) >= 2) {
+    return { tag: '二级超时(主管)', type: 'danger' }
+  }
+  if (order.escalation_level === 1) {
+    return { tag: '一级超时(工程)', type: 'warning' }
+  }
+  const deadline = order.status === 'in_progress' ? order.resolution_deadline : order.response_deadline
+  if (!deadline) return { tag: '', type: 'info' }
+  const diffMin = Math.round((new Date(deadline).getTime() - Date.now()) / 60000)
+  if (diffMin < 0) return { tag: `已逾期 ${Math.abs(diffMin)}m`, type: 'danger' }
+  if (diffMin <= 30) return { tag: `剩 ${diffMin}m`, type: 'warning' }
+  return { tag: 'SLA 正常', type: 'success' }
+}
+
+const handleAutoAssign = async () => {
+  autoAssigning.value = true
+  try {
+    const res = await repairOrderApi.autoAssign()
+    ElMessage.success(`自动派单完成：已分配 ${res.data.assigned_count} 个待派单工单`)
+    loadOrders()
+    loadStatistics()
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.error || '自动派单失败')
+  } finally {
+    autoAssigning.value = false
+  }
+}
+
+const handleCheckSLA = async () => {
+  checkingSLA.value = true
+  try {
+    const res = await repairOrderApi.checkSLA()
+    ElMessage.success(`SLA 扫描完成：新增升级 ${res.data.escalated_count} 条工单`)
+    loadOrders()
+  } catch (error: any) {
+    ElMessage.error(error?.response?.data?.error || 'SLA 扫描失败')
+  } finally {
+    checkingSLA.value = false
+  }
 }
 
 const onDateChange = (dates: [string, string] | null) => {

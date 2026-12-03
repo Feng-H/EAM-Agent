@@ -13,7 +13,16 @@
 
     <!-- 已登录状态 -->
     <div v-else class="logged-in-view">
-      <mobile-header title="EMS 工作台" :show-back="false" />
+      <mobile-header title="EMS 工作台" :show-back="false">
+        <template #right>
+          <van-icon
+            name="bell-o"
+            size="20"
+            :badge="unreadNotifications > 0 ? unreadNotifications : undefined"
+            @click="navigateTo('/h5/notifications')"
+          />
+        </template>
+      </mobile-header>
 
       <div class="content">
         <!-- 待办数据统计 -->
@@ -63,6 +72,17 @@
 
       <van-cell-group inset>
         <van-cell
+          title="消息通知"
+          :label="unreadNotifications > 0 ? `有 ${unreadNotifications} 条未读消息` : '工单提醒与告警'"
+          is-link
+          icon="bell-o"
+          @click="navigateTo('/h5/notifications')"
+        >
+          <template #value v-if="unreadNotifications > 0">
+            <van-badge :content="unreadNotifications" />
+          </template>
+        </van-cell>
+        <van-cell
           title="知识库"
           label="故障处理经验沉淀"
           is-link
@@ -97,12 +117,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, onMounted, onActivated } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import { inspectionTaskApi } from '@/api/inspection'
 import { maintenanceApi } from '@/api/maintenance'
 import { repairOrderApi } from '@/api/repair'
+import { notificationApi } from '@/api/notification'
 import MobileHeader from '@/components/mobile/MobileHeader.vue'
 
 const router = useRouter()
@@ -113,6 +134,7 @@ const isLoggedIn = computed(() => authStore.isLoggedIn)
 const pendingInspections = ref(0)
 const pendingMaintenance = ref(0)
 const pendingRepairs = ref(0)
+const unreadNotifications = ref(0)
 
 // 初始化：检查登录状态并获取用户信息
 const initializeAuth = async () => {
@@ -145,6 +167,9 @@ const loadPendingCounts = async () => {
 
     const repairsResponse = await repairOrderApi.getMyTasks()
     pendingRepairs.value = repairsResponse.data.filter(r => r.status === 'pending' || r.status === 'assigned' || r.status === 'in_progress').length
+
+    const notifResponse = await notificationApi.unreadCount()
+    unreadNotifications.value = notifResponse.data?.unread_count || 0
   } catch (error) {
     console.error('加载待办数量失败:', error)
   }
@@ -152,6 +177,12 @@ const loadPendingCounts = async () => {
 
 onMounted(async () => {
   await initializeAuth()
+  if (authStore.user) {
+    loadPendingCounts()
+  }
+})
+
+onActivated(() => {
   if (authStore.user) {
     loadPendingCounts()
   }
