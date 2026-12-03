@@ -371,24 +371,16 @@ docker-compose logs -f backend
 
 ### CI/CD
 
-Single pipeline: `.github/workflows/ci.yml`, on every push/PR to `main`.
-GitHub Actions is only the launcher — the work runs in a throwaway Insta box
-(`instabox create`), which is the same environment Gate 4 uses.
+Single pipeline: `.github/workflows/ci.yml`, on every push/PR to `main`, running directly on GitHub Actions (`ubuntu-latest`) with three parallel jobs:
 
 ```text
 ci.yml
-  launch sandbox (eam-ci-<run>-<attempt>, retried on quota contention)
-  push the checked-out commit into /data/home/app     ← tests THIS commit
-  backend:  postgres:15-alpine → go build / go vet / go test ./...
+  backend:  postgres:15-alpine service → go build / go vet / go test ./... -count=1
   frontend: npm ci → npm run build → npx vue-tsc --noEmit
   smoke:    docker compose up postgres redis backend → /health 200, login → 401
-  teardown sandbox (always)
 ```
 
-The old `instabox-e2e` job ran `docker compose up` inside a **snapshot** at
-`/data/home/EMS`, so a green check said nothing about the branch under test.
-Code is now pushed from the checkout, and CNB (`.cnb.yml`) is retired —
-Insta box is the only CI.
+(InstaBox sandboxes are no longer used for CI because the free plan allows only 1 sandbox; `eam-dev` remains for local-offloaded development/verification per Gate 4.)
 
 ## Key File Locations
 

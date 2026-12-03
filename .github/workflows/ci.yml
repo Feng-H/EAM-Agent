@@ -1,4 +1,4 @@
-name: CI (InstaBox)
+name: CI
 
 on:
   push:
@@ -7,161 +7,123 @@ on:
     branches: [ main ]
   workflow_dispatch:
 
-# Runs are parallel per branch, but the account only has five sandbox slots in
-# total (CI + the demo + anything a human keeps). A push to an older commit of
-# the same branch cancels its stale run rather than queueing it behind.
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
-  ci:
+  backend:
+    name: Backend (build, vet, test)
     runs-on: ubuntu-latest
-    env:
-      INSTABOX_API_KEY: ${{ secrets.INSTABOX_API_KEY }}
-      BOX_DIR: /data/home/app
+    services:
+      postgres:
+        image: postgres:15-alpine
+        env:
+          POSTGRES_USER: ems
+          POSTGRES_PASSWORD: ems123
+          POSTGRES_DB: ems_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U ems -d ems_test"
+          --health-interval=10s
+          --health-timeout=5s
+          --health-retries=5
     steps:
       - name: Checkout Code
         uses: actions/checkout@v4
 
-      - name: Install InstaBox CLI
-        run: |
-          curl -fsSL https://instabox.sh/install.sh | sh
-          echo "$HOME/.local/bin" >> $GITHUB_PATH
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: backend/go.mod
+          cache-dependency-path: backend/go.sum
 
-      - name: Quota Guard (Clean Stale CI Sandboxes)
+      - name: Build, vet, and test
+        working-directory: backend
+        env:
+          EMS_TEST_DATABASE_DSN: host=127.0.0.1 port=5432 user=ems password=ems123 dbname=ems_test sslmode=disable TimeZone=UTC
         run: |
-          # Only reclaim boxes older than the grace window. A concurrent run
-          # (another PR, or a push to main) owns a box whose name also starts
-          # with eam-ci-, and the first version of this step deleted it mid-job,
-          # failing that run with "machine not found".
-          GRACE_MINUTES=60
-          NOW=$(date -u +%s)
-          instabox ls --json 2>/dev/null \
-            | jq -r '.[] | select(.name // "" | startswith("eam-ci-")) | "\(.name)\t\(.createdAt)"' \
-            | while IFS=$'\t' read -r box created; do
-                [ -n "$box" ] || continue
-                created_ts=$(date -u -d "$created" +%s 2>/dev/null || echo "$NOW")
-                age_minutes=$(( (NOW - created_ts) / 60 ))
-                state=$(instabox get "$box" --json 2>/dev/null | jq -r '.state // ""')
-                if [ "$state" = "suspended" ] || [ "$age_minutes" -ge "$GRACE_MINUTES" ]; then
-                  echo "Reclaiming stale CI sandbox: $box (${age_minutes}m old)"
-                  instabox rm "$box" --yes || true
-                else
-                  echo "Keeping $box (${age_minutes}m old, within grace window)"
-                fi
-              done
+          go build ./...
+          go vet ./...
+          go test ./... -count=1
 
-      - name: Launch Sandbox (with Quota Contention Retry)
+  frontend:
+    name: Frontend (build, type-check)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Install, build, and type-check
+        working-directory: frontend
         run: |
-          BOX_NAME="eam-ci-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
-          echo "BOX_NAME=$BOX_NAME" >> $GITHUB_ENV
-          CREATED=0
-          for attempt in $(seq 1 6); do
-            echo "Attempt $attempt/6: creating $BOX_NAME..."
-            if instabox create --name "$BOX_NAME" --delete-after 45m; then
-              CREATED=1
+          npm ci --no-audit --no-fund
+          npm run build
+          npx vue-tsc --noEmit
+
+  smoke:
+    name: Backend Container Smoke (compose)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Build and smoke-test backend container
+        run: |
+          set -e
+          cp .env.example .env
+          sed -i 's/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=ci-pass/' .env
+          echo 'EMS_JWT_SECRET=ci-secret-not-for-production' >> .env
+          docker compose build backend
+          docker compose up -d postgres redis backend
+          HEALTHY=0
+          for i in $(seq 1 150); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/health || true)
+            if [ "$code" = "200" ]; then
+              echo "backend healthy after $((i * 2))s"
+              HEALTHY=1
               break
             fi
-            echo "Quota busy; retrying in 15s..."
-            sleep 15
+            sleep 2
           done
-          [ "$CREATED" -eq 1 ] || { echo "Failed to create sandbox after 6 attempts."; exit 1; }
-
-      # Push the checked-out commit itself. The previous workflow ran whatever
-      # was baked into a snapshot (cd /data/home/EMS), so a green check proved
-      # nothing about the branch under test.
-      - name: Push Source Into Sandbox
-        run: |
-          instabox exec "$BOX_NAME" -- "rm -rf $BOX_DIR && mkdir -p $BOX_DIR"
-          instabox push "$BOX_NAME" . "$BOX_DIR"
-          instabox exec "$BOX_NAME" -- "ls $BOX_DIR/backend/go.mod $BOX_DIR/frontend/package.json"
-
-      - name: Backend — build, vet, test on PostgreSQL
-        run: |
-          instabox exec --background "$BOX_NAME" -- "
-            set -e
-            docker rm -f ems-test-pg >/dev/null 2>&1 || true
-            docker run -d --name ems-test-pg -p 5432:5432 \
-              -e POSTGRES_USER=ems -e POSTGRES_PASSWORD=ems123 -e POSTGRES_DB=ems_test \
-              postgres:15-alpine >/dev/null
-            for i in \$(seq 1 90); do
-              if (exec 3<>/dev/tcp/127.0.0.1/5432) 2>/dev/null; then
-                exec 3<&- 3>&-; echo \"postgres ready after \${i}s\"; break
-              fi
-              sleep 1
-            done
-            cd $BOX_DIR/backend
-            go build ./...
-            go vet ./...
-            EMS_TEST_DATABASE_DSN='host=127.0.0.1 port=5432 user=ems password=ems123 dbname=ems_test sslmode=disable TimeZone=UTC' \
-              go test ./... -count=1
-          " > /tmp/boxjob.txt 2>&1
-          JOB=$(head -1 /tmp/boxjob.txt)
-          echo "backend job: $JOB"
-          instabox jobs wait "$BOX_NAME" "$JOB"
-          instabox jobs logs "$BOX_NAME" "$JOB"
-
-      - name: Frontend — build and type-check
-        run: |
-          instabox exec --background "$BOX_NAME" -- "
-            set -e
-            cd $BOX_DIR/frontend
-            npm ci --no-audit --no-fund
-            npm run build
-            npx vue-tsc --noEmit
-          " > /tmp/boxjob.txt 2>&1
-          JOB=$(head -1 /tmp/boxjob.txt)
-          echo "frontend job: $JOB"
-          instabox jobs wait "$BOX_NAME" "$JOB"
-          instabox jobs logs "$BOX_NAME" "$JOB"
-
-      # Container path stays covered: the image, the compose wiring and the
-      # real HTTP surface, not just `go test`. Backgrounded because building the
-      # backend image exceeds the 600s ceiling on a plain `instabox exec`.
-      - name: Backend Container Smoke (compose)
-        run: |
-          instabox exec --background "$BOX_NAME" -- "
-            set -e
-            cd $BOX_DIR
-            cp .env.example .env
-            sed -i 's/^EMS_DATABASE_PASSWORD=.*/EMS_DATABASE_PASSWORD=ci-pass/' .env
-            echo 'EMS_JWT_SECRET=ci-secret-not-for-production' >> .env
-            docker compose build backend
-            docker compose up -d postgres redis backend
-            for i in \$(seq 1 150); do
-              code=\$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:9000/health || true)
-              [ \"\$code\" = '200' ] && { echo \"backend healthy after \${i}s\"; break; }
-              sleep 2
-            done
-            curl -fsS http://127.0.0.1:9000/health
-            echo
-            STATUS=\$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:9000/api/v1/auth/login \
-              -H 'Content-Type: application/json' \
-              -d '{\"username\":\"ci_probe\",\"password\":\"wrong_pass\"}')
-            if [ \"\$STATUS\" != '401' ]; then
-              echo \"expected 401 from login against a live DB, got \$STATUS\"
-              docker compose logs backend --tail 40
-              exit 1
-            fi
-            echo 'login → 401 against PostgreSQL: OK'
-          " > /tmp/smokejob.txt 2>&1
-          JOB=$(head -1 /tmp/smokejob.txt)
-          echo "smoke job: $JOB"
-          instabox jobs wait "$BOX_NAME" "$JOB"
-          instabox jobs logs "$BOX_NAME" "$JOB"
-
-      - name: Teardown Sandbox
-        if: always()
-        run: |
-          if [ -n "$BOX_NAME" ]; then
-            instabox rm "$BOX_NAME" --yes || true
+          if [ "$HEALTHY" -ne 1 ]; then
+            echo "backend failed to become healthy"
+            docker compose logs backend --tail 80
+            exit 1
           fi
+          curl -fsS http://127.0.0.1:9000/health
+          echo
+          STATUS=$(curl -s -o /dev/null -w '%{http_code}' -X POST http://127.0.0.1:9000/api/v1/auth/login \
+            -H 'Content-Type: application/json' \
+            -d '{"username":"ci_probe","password":"wrong_pass"}')
+          if [ "$STATUS" != "401" ]; then
+            echo "expected 401 from login against a live DB, got $STATUS"
+            docker compose logs backend --tail 80
+            exit 1
+          fi
+          echo "login -> 401 against PostgreSQL: OK"
 
-      - name: Notify Failure to Feishu
-        if: failure()
-        env:
-          FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+      - name: Teardown Compose Stack
+        if: always()
+        run: docker compose down -v || true
+
+  notify-failure:
+    name: Notify Failure to Feishu
+    needs: [backend, frontend, smoke]
+    if: ${{ always() && contains(needs.*.result, 'failure') }}
+    runs-on: ubuntu-latest
+    env:
+      FEISHU_WEBHOOK_URL: ${{ secrets.FEISHU_WEBHOOK_URL }}
+    steps:
+      - name: Send Feishu notification
         run: |
           if [ -n "$FEISHU_WEBHOOK_URL" ]; then
             PAYLOAD=$(jq -n \
@@ -181,7 +143,7 @@ jobs:
                     "tag": "div",
                     "text": {
                       "tag": "lark_md",
-                      "content": ("InstaBox 云端 CI（后端测试 / 前端构建 / 容器冒烟）未通过。\n**分支**: " + $branch + "\n**提交**: " + $sha + "\n**触发者**: " + $actor + "\n[点击查看 Actions 完整日志](" + $url + ")")
+                      "content": ("GitHub Actions CI（后端测试 / 前端构建 / 容器冒烟）未通过。\n**分支**: " + $branch + "\n**提交**: " + $sha + "\n**触发者**: " + $actor + "\n[点击查看 Actions 完整日志](" + $url + ")")
                     }
                   }]
                 }
