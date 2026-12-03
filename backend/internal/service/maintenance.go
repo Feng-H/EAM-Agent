@@ -7,6 +7,7 @@ import (
 
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/repository"
+	"gorm.io/gorm"
 )
 
 // MaintenancePlanService
@@ -271,11 +272,18 @@ type MaintenanceItemRecord struct {
 	PhotoURL string
 }
 
+// MaintenanceSparePartConsumption represents a spare part consumed during maintenance.
+type MaintenanceSparePartConsumption struct {
+	SparePartID uint
+	Quantity    int
+}
+
 // CompleteMaintenanceRequest completes a maintenance task
 type CompleteMaintenanceRequest struct {
 	TaskID      uint
 	UserID      uint
 	Records     []MaintenanceItemRecord
+	SpareParts  []MaintenanceSparePartConsumption
 	Latitude    *float64
 	Longitude   *float64
 	ActualHours float64
@@ -291,8 +299,34 @@ func (s *MaintenanceTaskService) CompleteMaintenance(req *CompleteMaintenanceReq
 	if task.Status != "in_progress" && task.Status != "pending" {
 		return nil, errors.New("task is not in a completable state")
 	}
-	if equip, err := s.equipRepo.GetByID(task.EquipmentID); err == nil && isEquipmentBlockedForWorkflow(equip) {
+	equip, equipErr := s.equipRepo.GetByID(task.EquipmentID)
+	if equipErr == nil && isEquipmentBlockedForWorkflow(equip) {
 		return nil, errors.New("equipment is mothballed or scrapped")
+	}
+
+	// Deduct consumed spare parts atomically before marking the task completed
+	// so insufficient stock fails cleanly without half-completing the task.
+	if len(req.SpareParts) > 0 {
+		if equip == nil || equip.Workshop == nil || equip.Workshop.FactoryID == 0 {
+			return nil, errors.New("cannot resolve factory for spare part deduction")
+		}
+		factoryID := equip.Workshop.FactoryID
+		spareSvc := NewSparePartService()
+		taskID := req.TaskID
+		remark := fmt.Sprintf("保养任务 #%d 领用", req.TaskID)
+		if err := spareSvc.dbConn().Transaction(func(tx *gorm.DB) error {
+			for _, sp := range req.SpareParts {
+				if err := spareSvc.stockOutTx(tx, sp.SparePartID, factoryID, sp.Quantity, nil, &taskID, remark, req.UserID, true); err != nil {
+					return err
+				}
+			}
+			return nil
+		}); err != nil {
+			return nil, err
+		}
+		for _, sp := range req.SpareParts {
+			spareSvc.maybeNotifyLowStock(sp.SparePartID, factoryID)
+		}
 	}
 
 	// Create records

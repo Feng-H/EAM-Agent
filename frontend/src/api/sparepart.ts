@@ -105,10 +105,56 @@ export interface ConsumptionListResponse {
 
 export interface CreateConsumptionRequest {
   spare_part_id: number
+  factory_id?: number
   quantity: number
   order_id?: number
   task_id?: number
   remark?: string
+}
+
+export interface SparePartRequisition {
+  id: number
+  factory_id: number
+  spare_part_id: number
+  spare_part?: SparePart
+  quantity: number
+  received_qty: number
+  reason?: string
+  status: 'pending_approval' | 'draft' | 'ordered' | 'received' | 'rejected'
+  requested_by: number
+  approved_by?: number
+  approved_at?: string
+  received_at?: string
+  created_at: string
+}
+
+export interface CreateRequisitionRequest {
+  factory_id: number
+  spare_part_id: number
+  quantity: number
+  reason?: string
+}
+
+export interface SparePartTransfer {
+  id: number
+  from_factory_id: number
+  to_factory_id: number
+  spare_part_id: number
+  spare_part?: SparePart
+  quantity: number
+  status: 'shipped' | 'received'
+  shipped_by: number
+  shipped_at: string
+  received_by?: number
+  received_at?: string
+  created_at: string
+}
+
+export interface CreateTransferRequest {
+  from_factory_id: number
+  to_factory_id: number
+  spare_part_id: number
+  quantity: number
 }
 
 export interface SparePartStatistics {
@@ -189,6 +235,40 @@ export const getSparePartStatistics = () => {
   return request.get<SparePartStatistics>('/spareparts/statistics')
 }
 
+// Requisitions
+export const getRequisitions = (params?: { status?: string }) => {
+  return request.get<{ items: SparePartRequisition[] }>('/spareparts/requisitions', { params })
+}
+
+export const createRequisition = (data: CreateRequisitionRequest) => {
+  return request.post<SparePartRequisition>('/spareparts/requisitions', data)
+}
+
+export const approveRequisition = (id: number) => {
+  return request.post<SparePartRequisition>(`/spareparts/requisitions/${id}/approve`)
+}
+
+export const rejectRequisition = (id: number) => {
+  return request.post<SparePartRequisition>(`/spareparts/requisitions/${id}/reject`)
+}
+
+export const receiveRequisition = (id: number, quantity?: number) => {
+  return request.post<SparePartRequisition>(`/spareparts/requisitions/${id}/receive`, quantity ? { quantity } : {})
+}
+
+// Transfers
+export const getTransfers = () => {
+  return request.get<{ items: SparePartTransfer[] }>('/spareparts/transfers')
+}
+
+export const createTransfer = (data: CreateTransferRequest) => {
+  return request.post<SparePartTransfer>('/spareparts/transfers', data)
+}
+
+export const receiveTransfer = (id: number) => {
+  return request.post<SparePartTransfer>(`/spareparts/transfers/${id}/receive`)
+}
+
 // =====================================================
 // API Object (for backward compatibility)
 // =====================================================
@@ -206,6 +286,15 @@ export const sparePartApi = {
   // Consumption
   getConsumptions,
   createConsumption,
+  // Requisitions & Transfers
+  getRequisitions,
+  createRequisition,
+  approveRequisition,
+  rejectRequisition,
+  receiveRequisition,
+  getTransfers,
+  createTransfer,
+  receiveTransfer,
   // Statistics
   getSparePartStatistics
 }

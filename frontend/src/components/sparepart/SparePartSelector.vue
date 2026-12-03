@@ -2,7 +2,7 @@
   <div class="spare-part-selector">
     <!-- 触发按钮 -->
     <van-field
-      :value="selectedText"
+      :model-value="selectedText"
       readonly
       is-link
       placeholder="选择备件"
@@ -128,11 +128,15 @@
 </template>
 
 <script setup lang="ts">
-import { ref, computed, onMounted } from 'vue'
+import { ref, computed, watch, onMounted } from 'vue'
 import { showToast } from 'vant'
 import { sparePartApi, type SparePart } from '@/api/sparepart'
 
-interface SelectedPart extends SparePart {
+interface SelectablePart extends SparePart {
+  stock: number
+}
+
+interface SelectedPart extends SelectablePart {
   quantity: number
 }
 
@@ -154,9 +158,9 @@ const showSelector = ref(false)
 const showDetailDialog = ref(false)
 const loading = ref(false)
 const searchKeyword = ref('')
-const allParts = ref<SparePart[]>([])
-const selectedParts = ref<SelectedPart[]>([])
-const currentPart = ref<SparePart | null>(null)
+const allParts = ref<SelectablePart[]>([])
+const selectedParts = ref<SelectedPart[]>(props.modelValue ? [...props.modelValue] : [])
+const currentPart = ref<SelectablePart | null>(null)
 const tempQuantity = ref(1)
 const quantityError = ref('')
 
@@ -183,27 +187,53 @@ const selectedText = computed(() => {
 
 const loadSpareParts = async () => {
   if (!props.factoryId) {
-    showToast('请先选择工厂')
+    allParts.value = []
     return
   }
 
   loading.value = true
   try {
-    const res = await sparePartApi.getList({ factory_id: props.factoryId } as any)
-    const items = res.data?.items || res.data || []
-    allParts.value = (Array.isArray(items) ? items : []).filter((p: any) => p.stock > 0)
+    const [invRes, partRes] = await Promise.all([
+      sparePartApi.getInventory({ factory_id: props.factoryId, page: 1, page_size: 200 }),
+      sparePartApi.getSpareParts({ page: 1, page_size: 200 })
+    ])
+    const partMeta = new Map<number, SparePart>(
+      (partRes.data?.items || []).map(p => [p.id, p])
+    )
+    allParts.value = (invRes.data?.items || [])
+      .filter(inv => inv.quantity > 0)
+      .map(inv => {
+        const meta = partMeta.get(inv.spare_part_id)
+        return {
+          id: inv.spare_part_id,
+          code: inv.spare_part_code,
+          name: inv.spare_part_name,
+          specification: meta?.specification,
+          unit: meta?.unit || '件',
+          factory_id: inv.factory_id,
+          factory_name: inv.factory_name,
+          safety_stock: meta?.safety_stock || 0,
+          current_stock: inv.quantity,
+          stock: inv.quantity,
+          created_at: meta?.created_at || inv.updated_at
+        }
+      })
   } catch (error: any) {
-    showToast(error.message || '加载备件失败')
+    showToast(error?.response?.data?.error || error.message || '加载备件失败')
   } finally {
     loading.value = false
   }
 }
 
+watch(() => props.factoryId, (newVal) => {
+  if (newVal) loadSpareParts()
+})
+
 const onSearch = () => {
   // 搜索逻辑在computed中处理
 }
 
-const showPartDetail = (part: SparePart) => {
+const showPartDetail = (part: SelectablePart) => {
   currentPart.value = part
   const existing = selectedParts.value.find(p => p.id === part.id)
   tempQuantity.value = existing ? existing.quantity : 1

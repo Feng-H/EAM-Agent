@@ -117,6 +117,11 @@ export interface MaintenanceItemRecord {
   photo_url?: string
 }
 
+export interface MaintenanceSparePartItem {
+  spare_part_id: number
+  quantity: number
+}
+
 export interface CompleteMaintenanceRequest {
   task_id: number
   records: MaintenanceItemRecord[]
@@ -124,6 +129,7 @@ export interface CompleteMaintenanceRequest {
   longitude?: number
   actual_hours?: number
   remark?: string
+  spare_parts?: MaintenanceSparePartItem[]
 }
 
 export interface CompleteMaintenanceResponse {

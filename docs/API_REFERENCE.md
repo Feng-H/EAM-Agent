@@ -264,10 +264,10 @@ Agent 接口使用统一信封：
 | GET | `/maintenance/tasks/:id` | 任务详情 | 登录 |
 | GET | `/maintenance/my-tasks` | 我的任务 | 登录 |
 | POST | `/maintenance/start` | 开始保养（GPS） | 登录 |
-| POST | `/maintenance/complete` | 提交保养结果 | 登录 |
+| POST | `/maintenance/complete` | 提交保养结果（支持可选 `spare_parts` 数组扣减备件库存） | 登录 |
 | GET | `/maintenance/statistics` | 统计 | 登录 |
 
-`start` / `complete` 的请求结构与点检一致（`task_id` + `records`）。NG 同样自动报修。
+`start` / `complete` 的请求结构与点检一致（`task_id` + `records`）。`complete` 还支持可选 `spare_parts: [{ spare_part_id, quantity }]`，在同一数据库事务内扣减对应工厂备件库存并写入消耗记录。NG 同样自动报修。
 
 ---
 

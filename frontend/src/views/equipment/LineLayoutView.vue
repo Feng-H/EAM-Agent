@@ -11,6 +11,12 @@
             <el-select v-model="factoryId" placeholder="请选择工厂" clearable style="width: 220px" @change="loadData">
               <el-option v-for="f in factories" :key="f.id" :label="f.name" :value="f.id" />
             </el-select>
+            <el-select v-model="phaseFilter" placeholder="生命周期阶段" clearable style="width: 150px">
+              <el-option label="调试待验收" value="commissioning" />
+              <el-option label="在役运行" value="in_service" />
+              <el-option label="已封存" value="mothballed" />
+              <el-option label="已报废" value="scrapped" />
+            </el-select>
             <el-button v-if="canEdit" @click="toggleEdit">
               {{ editMode ? '完成布局' : '编辑布局' }}
             </el-button>
@@ -60,6 +66,13 @@
             <div class="node-head">
               <span class="dot"></span>
               <span class="node-code">{{ node.code }}</span>
+              <span
+                v-if="node.lifecycle_phase && node.lifecycle_phase !== 'in_service'"
+                class="phase-badge"
+                :class="`p-${node.lifecycle_phase}`"
+              >
+                {{ phaseShortText(node.lifecycle_phase) }}
+              </span>
             </div>
             <div class="node-name">{{ node.name }}</div>
             <div class="node-status">{{ statusText(node.status) }}</div>
@@ -82,7 +95,8 @@
         <el-descriptions-item label="设备名称">{{ selected.name }}</el-descriptions-item>
         <el-descriptions-item label="设备类型">{{ selected.type_name || '-' }}</el-descriptions-item>
         <el-descriptions-item label="车间">{{ selected.workshop_name || '-' }}</el-descriptions-item>
-        <el-descriptions-item label="状态">{{ statusText(selected.status) }}</el-descriptions-item>
+        <el-descriptions-item label="运行状态">{{ statusText(selected.status) }}</el-descriptions-item>
+        <el-descriptions-item label="生命周期">{{ lifecyclePhaseText(selected.lifecycle_phase) }}</el-descriptions-item>
         <el-descriptions-item label="责任维修工">{{ selected.dedicated_maintenance_name || '未分配' }}</el-descriptions-item>
         <el-descriptions-item label="二维码">{{ selected.qr_code }}</el-descriptions-item>
       </el-descriptions>
@@ -98,7 +112,14 @@
 import { computed, onMounted, ref } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { equipmentApi, orgApi, type Equipment, type Factory, type Workshop } from '@/api/equipment'
+import {
+  equipmentApi,
+  orgApi,
+  lifecyclePhaseText,
+  type Equipment,
+  type Factory,
+  type Workshop,
+} from '@/api/equipment'
 import { useAuthStore } from '@/stores/auth'
 
 interface Node extends Equipment {
@@ -113,6 +134,7 @@ const canEdit = computed(() => authStore.hasRole('admin', 'engineer'))
 const factories = ref<Factory[]>([])
 const workshops = ref<Workshop[]>([])
 const factoryId = ref<number | undefined>()
+const phaseFilter = ref<string>('')
 const activeWorkshopId = ref<number | undefined>()
 const allEquipment = ref<Equipment[]>([])
 const loading = ref(false)
@@ -125,10 +147,14 @@ const statusText = (s: string) => ({
   running: '运行中', stopped: '停机/封存', maintenance: '维修中', scrapped: '已报废',
 }[s] || s)
 const statusClass = (s: string) => `s-${s}`
+const phaseShortText = (p?: string) => ({
+  commissioning: '调试', mothballed: '封存', scrapped: '报废',
+}[p || ''] || '')
 
 const itemsByWorkshop = computed(() => {
   const map: Record<number, Node[]> = {}
   for (const eq of allEquipment.value) {
+    if (phaseFilter.value && (eq.lifecycle_phase || 'in_service') !== phaseFilter.value) continue
     const list = (map[eq.workshop_id] ||= [])
     const i = list.length
     list.push({
@@ -265,7 +291,11 @@ onMounted(loadData)
 .node:hover { box-shadow: 0 6px 18px rgba(0,0,0,.12); }
 .node.dragging { opacity: .8; cursor: grabbing; }
 .node-head { display: flex; align-items: center; gap: .35rem; }
-.node-code { font-family: monospace; font-size: .75rem; opacity: .8; }
+.node-code { font-family: monospace; font-size: .75rem; opacity: .8; flex: 1; overflow: hidden; text-overflow: ellipsis; }
+.phase-badge { font-size: 10px; padding: 1px 5px; border-radius: 3px; font-weight: 600; flex-shrink: 0; }
+.p-commissioning { background: rgba(64, 158, 255, .14); color: #409eff; }
+.p-mothballed { background: rgba(144, 147, 153, .16); color: #909399; }
+.p-scrapped { background: rgba(245, 108, 108, .15); color: #f56c6c; }
 .node-name { font-size: .85rem; font-weight: 600; margin: .3rem 0 .15rem; }
 .node-status { font-size: .72rem; color: var(--el-text-color-secondary); }
 .dot { width: 9px; height: 9px; border-radius: 50%; background: #909399; display: inline-block; flex: 0 0 auto; }

@@ -374,3 +374,89 @@ func TestInspectionNG_TriggersRepairWithSLAAndNotification(t *testing.T) {
 		t.Fatalf("expected notification for engineer on NG inspection, got cnt=%d err=%v", cnt, err)
 	}
 }
+
+func TestMaintenanceComplete_ConsumesSparePartsAndRejectsInsufficientStock(t *testing.T) {
+	db := testdb.Setup(t)
+	org := testdb.SeedOrg(t, db)
+	worker := testdb.SeedUser(t, db, org, "worker_mp", model.RoleMaintenance)
+	eq := testdb.SeedEquipment(t, db, org, "EQ-MP")
+
+	plan := model.MaintenancePlan{
+		Name:            "Monthly PM",
+		EquipmentTypeID: eq.TypeID,
+		CycleDays:       30,
+	}
+	if err := db.Create(&plan).Error; err != nil {
+		t.Fatalf("create plan: %v", err)
+	}
+	item := model.MaintenancePlanItem{PlanID: plan.ID, Name: "Change Filter"}
+	if err := db.Create(&item).Error; err != nil {
+		t.Fatalf("create item: %v", err)
+	}
+	task := model.MaintenanceTask{
+		PlanID:        plan.ID,
+		EquipmentID:   eq.ID,
+		AssignedTo:    worker.ID,
+		ScheduledDate: time.Now().Format("2006-01-02"),
+		DueDate:       time.Now().Format("2006-01-02"),
+		Status:        "in_progress",
+	}
+	if err := db.Create(&task).Error; err != nil {
+		t.Fatalf("create task: %v", err)
+	}
+
+	part := model.SparePart{Code: "SP-PM-1", Name: "Filter", SafetyStock: 2}
+	if err := db.Create(&part).Error; err != nil {
+		t.Fatalf("create part: %v", err)
+	}
+	spareSvc := NewSparePartService()
+	if err := spareSvc.StockIn(part.ID, org.Factory.ID, 5, "seed", worker.ID); err != nil {
+		t.Fatalf("stock in: %v", err)
+	}
+
+	maintSvc := NewMaintenanceTaskService()
+
+	// Insufficient stock fails atomically without completing the task.
+	if _, err := maintSvc.CompleteMaintenance(&CompleteMaintenanceRequest{
+		TaskID: task.ID,
+		UserID: worker.ID,
+		Records: []MaintenanceItemRecord{
+			{ItemID: item.ID, Result: "OK"},
+		},
+		SpareParts: []MaintenanceSparePartConsumption{
+			{SparePartID: part.ID, Quantity: 6},
+		},
+	}); err == nil {
+		t.Fatal("expected error when spare part stock is insufficient")
+	}
+	var stillInProgress model.MaintenanceTask
+	db.First(&stillInProgress, task.ID)
+	if stillInProgress.Status != "in_progress" {
+		t.Fatalf("task status must remain in_progress after stock failure, got %s", stillInProgress.Status)
+	}
+
+	// Valid consumption completes task and deducts stock + writes consumption row.
+	if _, err := maintSvc.CompleteMaintenance(&CompleteMaintenanceRequest{
+		TaskID: task.ID,
+		UserID: worker.ID,
+		Records: []MaintenanceItemRecord{
+			{ItemID: item.ID, Result: "OK"},
+		},
+		SpareParts: []MaintenanceSparePartConsumption{
+			{SparePartID: part.ID, Quantity: 3},
+		},
+	}); err != nil {
+		t.Fatalf("complete maintenance: %v", err)
+	}
+
+	var inv model.SparePartInventory
+	db.Where("spare_part_id = ? AND factory_id = ?", part.ID, org.Factory.ID).First(&inv)
+	if inv.Quantity != 2 {
+		t.Fatalf("expected remaining quantity 2, got %d", inv.Quantity)
+	}
+	var consCnt int64
+	db.Model(&model.SparePartConsumption{}).Where("task_id = ? AND spare_part_id = ?", task.ID, part.ID).Count(&consCnt)
+	if consCnt != 1 {
+		t.Fatalf("expected 1 SparePartConsumption row linked to task, got %d", consCnt)
+	}
+}
