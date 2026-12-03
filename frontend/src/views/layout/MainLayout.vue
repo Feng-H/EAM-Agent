@@ -61,7 +61,7 @@
             <div v-if="!sidebarCollapsed" class="nav-indicator"></div>
           </router-link>
 
-          <router-link to="/equipment" class="nav-item" :class="{ active: isActive('/equipment') }">
+          <router-link to="/equipment" class="nav-item" :class="{ active: isActive('/equipment') && route.query.tab !== 'lifecycle' }">
             <div class="nav-icon">
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
                 <path d="M21 16V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16z"/>
@@ -71,6 +71,20 @@
             </div>
             <transition name="nav-text">
               <span v-show="!sidebarCollapsed" class="nav-text">设备台账</span>
+            </transition>
+            <div v-if="!sidebarCollapsed" class="nav-indicator"></div>
+          </router-link>
+
+          <router-link to="/equipment?tab=lifecycle" class="nav-item" :class="{ active: route.path === '/equipment' && route.query.tab === 'lifecycle' }">
+            <div class="nav-icon">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
+                <path d="M21 12a9 9 0 1 1-9-9"/>
+                <polyline points="21 3 21 9 15 9"/>
+                <path d="M12 7v5l3 3"/>
+              </svg>
+            </div>
+            <transition name="nav-text">
+              <span v-show="!sidebarCollapsed" class="nav-text">生命周期管理</span>
             </transition>
             <div v-if="!sidebarCollapsed" class="nav-indicator"></div>
           </router-link>
@@ -463,7 +477,7 @@ const expandedGroups = ref({
   maintenance: false,
 })
 
-const canManageOrg = computed(() => authStore.hasRole('admin', 'engineer'))
+const canManageOrg = computed(() => authStore.hasRole('admin'))
 const isAdmin = computed(() => authStore.hasRole('admin'))
 
 const roleTextMap: Record<string, string> = {

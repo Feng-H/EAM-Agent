@@ -7,10 +7,15 @@
             <el-icon class="title-icon"><Monitor /></el-icon>
             <span class="title-text">设备台账与生命周期</span>
           </div>
-          <el-button type="primary" @click="resetForm(); showCreateDialog = true" v-if="canEdit">
-            <el-icon><Plus /></el-icon>
-            新增设备
-          </el-button>
+          <div style="display: flex; gap: 10px; align-items: center;">
+            <el-button v-if="activeTab === 'list'" @click="activeTab = 'lifecycle'; onTabChange('lifecycle')">
+              生命周期审批<span v-if="pendingLifecycleCount > 0"> ({{ pendingLifecycleCount }})</span>
+            </el-button>
+            <el-button type="primary" @click="resetForm(); showCreateDialog = true" v-if="canEdit">
+              <el-icon><Plus /></el-icon>
+              新增设备
+            </el-button>
+          </div>
         </div>
       </template>
 
@@ -106,7 +111,7 @@
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="180" align="center" fixed="right">
+            <el-table-column label="操作" width="235" align="center" fixed="right">
               <template #default="{ row }">
                 <div class="operation-buttons">
                   <el-button size="small" type="primary" link @click="handleView(row)">
@@ -114,6 +119,15 @@
                   </el-button>
                   <el-button size="small" type="primary" link @click="handleEdit(row)" v-if="canEdit">
                     <el-icon><Edit /></el-icon>编辑
+                  </el-button>
+                  <el-button
+                    v-if="canEdit && row.lifecycle_phase !== 'scrapped'"
+                    size="small"
+                    type="warning"
+                    link
+                    @click="openLifecycleDialog(row)"
+                  >
+                    生命周期
                   </el-button>
                   <el-dropdown trigger="click" class="operation-dropdown">
                     <el-button size="small" type="info" link>
@@ -341,8 +355,8 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed, onMounted } from 'vue'
-import { useRouter } from 'vue-router'
+import { ref, reactive, computed, watch, onMounted } from 'vue'
+import { useRouter, useRoute } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
 import {
   equipmentApi,
@@ -359,13 +373,25 @@ import {
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 
 const router = useRouter()
+const route = useRoute()
 const authStore = useAuthStore()
 
 const canEdit = computed(() => authStore.hasRole('admin', 'supervisor', 'engineer'))
 const canApproveLifecycle = computed(() => authStore.hasRole('admin', 'supervisor'))
 const canDelete = computed(() => authStore.hasRole('admin'))
 
-const activeTab = ref('list')
+const activeTab = ref(route.query.tab === 'lifecycle' ? 'lifecycle' : 'list')
+
+watch(
+  () => route.query.tab,
+  (tab) => {
+    activeTab.value = tab === 'lifecycle' ? 'lifecycle' : 'list'
+    if (activeTab.value === 'lifecycle') {
+      loadWorkshops()
+      loadLifecycleOrders()
+    }
+  }
+)
 const loading = ref(false)
 const tableData = ref<Equipment[]>([])
 const total = ref(0)
@@ -717,9 +743,17 @@ async function loadLifecycleOrders() {
 }
 
 function onTabChange(name: string | number) {
-  if (name === 'lifecycle') {
+  const nextTab = name === 'lifecycle' ? 'lifecycle' : 'list'
+  if (nextTab === 'lifecycle') {
     loadWorkshops()
     loadLifecycleOrders()
+    if (route.query.tab !== 'lifecycle') {
+      router.replace({ path: '/equipment', query: { ...route.query, tab: 'lifecycle' } })
+    }
+  } else if (route.query.tab) {
+    const q = { ...route.query }
+    delete q.tab
+    router.replace({ path: '/equipment', query: q })
   }
 }
 

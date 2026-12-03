@@ -7,7 +7,7 @@
             <h3 class="org-title">组织架构与制造层级</h3>
             <span class="org-subtitle">统一管理集团基地 (HQ)、制造工厂 (Factory) 与作业车间 (Workshop)</span>
           </div>
-          <div>
+          <div v-if="isAdmin">
             <el-button v-if="activeTab === 'bases'" type="primary" size="small" @click="showBaseDialog = true">
               <el-icon><Plus /></el-icon> 新增集团基地
             </el-button>
@@ -18,6 +18,7 @@
               <el-icon><Plus /></el-icon> 新增作业车间
             </el-button>
           </div>
+          <el-tag v-else type="info" size="small">只读视图（仅管理员可修改组织）</el-tag>
         </div>
       </template>
 
@@ -28,7 +29,7 @@
             <el-table :data="bases" border stripe style="width: 100%">
               <el-table-column prop="code" label="基地编号" width="160" />
               <el-table-column prop="name" label="基地名称" min-width="200" />
-              <el-table-column label="操作" width="160" align="center" fixed="right">
+              <el-table-column v-if="isAdmin" label="操作" width="160" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button size="small" link type="primary" @click="editBase(row)">编辑</el-button>
                   <el-button size="small" link type="danger" @click="deleteBase(row)">删除</el-button>
@@ -56,7 +57,7 @@
                   </el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="160" align="center" fixed="right">
+              <el-table-column v-if="isAdmin" label="操作" width="160" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button size="small" link type="primary" @click="editFactory(row)">编辑</el-button>
                   <el-button size="small" link type="danger" @click="deleteFactory(row)">删除</el-button>
@@ -77,7 +78,7 @@
                   <el-tag size="small" type="success">{{ row.factory_name || '未关联' }}</el-tag>
                 </template>
               </el-table-column>
-              <el-table-column label="操作" width="160" align="center" fixed="right">
+              <el-table-column v-if="isAdmin" label="操作" width="160" align="center" fixed="right">
                 <template #default="{ row }">
                   <el-button size="small" link type="primary" @click="editWorkshop(row)">编辑</el-button>
                   <el-button size="small" link type="danger" @click="deleteWorkshop(row)">删除</el-button>
@@ -153,9 +154,13 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, onMounted } from 'vue'
+import { ref, reactive, computed, onMounted } from 'vue'
 import { orgApi, type Base, type Factory, type Workshop } from '@/api/equipment'
+import { useAuthStore } from '@/stores/auth'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
+
+const authStore = useAuthStore()
+const isAdmin = computed(() => authStore.hasRole('admin'))
 
 const activeTab = ref('bases')
 const bases = ref<Base[]>([])
