@@ -129,7 +129,7 @@ const routes: RouteRecordRaw[] = [
         path: 'organization',
         name: 'Organization',
         component: () => import('@/views/equipment/OrganizationView.vue'),
-        meta: { title: '组织架构', roles: ['admin', 'engineer'] },
+        meta: { title: '组织架构' },
       },
       {
         path: 'organization/users',

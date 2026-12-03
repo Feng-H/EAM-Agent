@@ -13,9 +13,14 @@
         <el-descriptions-item label="设备类型">{{ equipment.type_name }}</el-descriptions-item>
         <el-descriptions-item label="所属工厂">{{ equipment.factory_name }}</el-descriptions-item>
         <el-descriptions-item label="所属车间">{{ equipment.workshop_name }}</el-descriptions-item>
-        <el-descriptions-item label="状态">
+        <el-descriptions-item label="运行状态">
           <el-tag :type="getStatusType(equipment.status)">
             {{ getStatusText(equipment.status) }}
+          </el-tag>
+        </el-descriptions-item>
+        <el-descriptions-item label="生命周期阶段">
+          <el-tag :type="lifecyclePhaseTag(equipment.lifecycle_phase)">
+            {{ lifecyclePhaseText(equipment.lifecycle_phase) }}
           </el-tag>
         </el-descriptions-item>
         <el-descriptions-item label="二维码">{{ equipment.qr_code }}</el-descriptions-item>
@@ -52,6 +57,33 @@
           <el-icon><Tools /></el-icon>
           维修记录
         </el-button>
+        <el-button @click="$router.push('/equipment?tab=lifecycle')">
+          生命周期管理
+        </el-button>
+        <el-button
+          v-if="canEdit && equipment && equipment.status !== 'running' && equipment.lifecycle_phase !== 'scrapped'"
+          type="success"
+          plain
+          @click="handleStatusAction('enable')"
+        >
+          启用设备
+        </el-button>
+        <el-button
+          v-if="canEdit && equipment && equipment.status === 'running'"
+          type="warning"
+          plain
+          @click="handleStatusAction('seal')"
+        >
+          封存设备
+        </el-button>
+        <el-button
+          v-if="canEdit && equipment && equipment.status !== 'scrapped'"
+          type="danger"
+          plain
+          @click="handleStatusAction('scrap')"
+        >
+          报废设备
+        </el-button>
       </div>
     </el-card>
 
@@ -79,14 +111,14 @@
 import { ref, computed, onMounted } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { equipmentApi, type Equipment } from '@/api/equipment'
-import { ElMessage } from 'element-plus'
+import { equipmentApi, lifecyclePhaseText, lifecyclePhaseTag, type Equipment } from '@/api/equipment'
+import { ElMessage, ElMessageBox } from 'element-plus'
 
 const route = useRoute()
 const router = useRouter()
 const authStore = useAuthStore()
 
-const canEdit = computed(() => authStore.hasRole('admin', 'engineer'))
+const canEdit = computed(() => authStore.hasRole('admin', 'supervisor', 'engineer'))
 
 const loading = ref(false)
 const equipment = ref<Equipment | null>(null)
@@ -134,6 +166,25 @@ async function loadData() {
 
 function handleEdit() {
   router.push('/equipment')
+}
+
+async function handleStatusAction(action: 'enable' | 'seal' | 'scrap') {
+  if (!equipment.value) return
+  const labels = { enable: '启用', seal: '封存', scrap: '报废' }
+  try {
+    await ElMessageBox.confirm(`确定要${labels[action]}设备 "${equipment.value.name}" 吗？`, '提示', {
+      confirmButtonText: '确定',
+      cancelButtonText: '取消',
+      type: action === 'scrap' ? 'error' : 'warning',
+    })
+    if (action === 'enable') await equipmentApi.enable(equipment.value.id)
+    else if (action === 'seal') await equipmentApi.seal(equipment.value.id)
+    else await equipmentApi.scrap(equipment.value.id)
+    ElMessage.success(`${labels[action]}成功`)
+    await loadData()
+  } catch {
+    // cancelled or handled by interceptor
+  }
 }
 
 function handleQRCode() {
