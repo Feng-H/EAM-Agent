@@ -41,20 +41,33 @@ jobs:
           test -s dist-docs-site/manual/api.html
           test -s dist-docs-site/manual/manual.css
 
-      - name: Check PAGES_SYNC_TOKEN secret
-        id: token_check
+      - name: Check sync credentials
+        id: auth_check
         env:
-          PAGES_SYNC_TOKEN: ${{ secrets.PAGES_SYNC_TOKEN }}
+          DEPLOY_KEY: ${{ secrets.PAGES_SYNC_DEPLOY_KEY }}
+          SYNC_TOKEN: ${{ secrets.PAGES_SYNC_TOKEN }}
         run: |
-          if [ -z "$PAGES_SYNC_TOKEN" ]; then
-            echo "has_token=false" >> "$GITHUB_OUTPUT"
-            echo "::warning::PAGES_SYNC_TOKEN secret is not set on Feng-H/EAM-Agent; skipping deploy to Feng-H/Feng-H.github.io."
+          if [ -n "$DEPLOY_KEY" ]; then
+            echo "mode=deploy_key" >> "$GITHUB_OUTPUT"
+          elif [ -n "$SYNC_TOKEN" ]; then
+            echo "mode=token" >> "$GITHUB_OUTPUT"
           else
-            echo "has_token=true" >> "$GITHUB_OUTPUT"
+            echo "mode=none" >> "$GITHUB_OUTPUT"
+            echo "::warning::Neither PAGES_SYNC_DEPLOY_KEY nor PAGES_SYNC_TOKEN is set on Feng-H/EAM-Agent; skipping deploy."
           fi
 
-      - name: Checkout Feng-H/Feng-H.github.io
-        if: steps.token_check.outputs.has_token == 'true'
+      - name: Checkout Feng-H/Feng-H.github.io (Deploy Key)
+        if: steps.auth_check.outputs.mode == 'deploy_key'
+        uses: actions/checkout@v4
+        with:
+          repository: Feng-H/Feng-H.github.io
+          ssh-key: ${{ secrets.PAGES_SYNC_DEPLOY_KEY }}
+          persist-credentials: true
+          path: pages-repo
+          fetch-depth: 1
+
+      - name: Checkout Feng-H/Feng-H.github.io (Token)
+        if: steps.auth_check.outputs.mode == 'token'
         uses: actions/checkout@v4
         with:
           repository: Feng-H/Feng-H.github.io
@@ -63,7 +76,7 @@ jobs:
           fetch-depth: 1
 
       - name: Sync manual files and push
-        if: steps.token_check.outputs.has_token == 'true'
+        if: steps.auth_check.outputs.mode != 'none'
         run: |
           rm -rf pages-repo/eam-agent/manual
           mkdir -p pages-repo/eam-agent
