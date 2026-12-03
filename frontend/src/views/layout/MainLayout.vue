@@ -360,12 +360,12 @@
           </button>
 
           <!-- 通知 -->
-          <button class="header-icon-btn" @click="handleNotificationClick" title="待处理申请">
+          <button class="header-icon-btn" @click="handleNotificationClick" title="站内消息与待办">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5">
               <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/>
               <path d="M13.73 21a2 2 0 0 1-3.46 0"/>
             </svg>
-            <span v-if="pendingCount > 0" class="notification-badge">{{ pendingCount }}</span>
+            <span v-if="totalBadgeCount > 0" class="notification-badge">{{ totalBadgeCount }}</span>
           </button>
           <!-- 用户信息 -->
           <div class="user-section">
@@ -408,6 +408,30 @@
       class="sidebar-overlay"
       @click="toggleSidebar"
     ></div>
+
+    <!-- 站内通知抽屉 -->
+    <el-drawer v-model="notifDrawerOpen" title="站内消息与待办" size="380px">
+      <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 12px;">
+        <el-button v-if="isAdmin && pendingCount > 0" type="warning" size="small" plain @click="notifDrawerOpen = false; router.push('/organization/users')">
+          待审批账号 ({{ pendingCount }})
+        </el-button>
+        <el-button size="small" link type="primary" @click="handleMarkAllRead">全部已读</el-button>
+      </div>
+      <div v-if="notifications.length === 0" style="color: #999; text-align: center; padding: 32px 0;">暂无新消息</div>
+      <div v-else style="display: flex; flex-direction: column; gap: 10px;">
+        <div
+          v-for="item in notifications"
+          :key="item.id"
+          @click="handleOpenNotif(item)"
+          style="padding: 10px 12px; border-radius: 8px; border: 1px solid var(--color-border); cursor: pointer;"
+          :style="{ opacity: item.is_read ? 0.65 : 1, background: item.is_read ? 'transparent' : 'var(--color-primary-dim)' }"
+        >
+          <div style="font-weight: 600; font-size: 13px; margin-bottom: 4px;">{{ item.title }}</div>
+          <div style="font-size: 12px; color: var(--color-text-secondary);">{{ item.content }}</div>
+          <div style="font-size: 11px; color: var(--color-text-tertiary); margin-top: 4px;">{{ new Date(item.created_at).toLocaleString() }}</div>
+        </div>
+      </div>
+    </el-drawer>
   </div>
 </template>
 
@@ -418,6 +442,7 @@ import { useAuthStore } from '@/stores/auth'
 import { useThemeStore } from '@/stores/theme'
 import { ElMessageBox } from 'element-plus'
 import { userApi } from '@/api/user'
+import { notificationApi, type NotificationItem } from '@/api/notification'
 
 const router = useRouter()
 const route = useRoute()
@@ -426,6 +451,11 @@ const themeStore = useThemeStore()
 
 const sidebarCollapsed = ref(false)
 const pendingCount = ref(0)
+const unreadNotifCount = ref(0)
+const totalBadgeCount = computed(() => pendingCount.value + unreadNotifCount.value)
+const notifDrawerOpen = ref(false)
+const notifications = ref<NotificationItem[]>([])
+let notifTimer: ReturnType<typeof setInterval> | null = null
 const expandedGroups = ref({
   organization: true,
   inspection: true,
@@ -465,10 +495,36 @@ function toggleSidebar() {
   sidebarCollapsed.value = !sidebarCollapsed.value
 }
 
-function handleNotificationClick() {
-  if (isAdmin.value) {
-    router.push('/organization/users')
+async function handleNotificationClick() {
+  notifDrawerOpen.value = true
+  try {
+    const res = await notificationApi.list(false)
+    notifications.value = res.data.items || []
+  } catch (e) {
+    console.error('Failed to load notifications', e)
   }
+}
+
+async function handleOpenNotif(item: NotificationItem) {
+  if (!item.is_read) {
+    try {
+      await notificationApi.markRead(item.id)
+      item.is_read = true
+      unreadNotifCount.value = Math.max(0, unreadNotifCount.value - 1)
+    } catch {}
+  }
+  if (item.link) {
+    notifDrawerOpen.value = false
+    router.push(item.link)
+  }
+}
+
+async function handleMarkAllRead() {
+  try {
+    await notificationApi.markAllRead()
+    notifications.value.forEach((n) => (n.is_read = true))
+    unreadNotifCount.value = 0
+  } catch {}
 }
 
 async function fetchPendingCount() {
@@ -480,6 +536,10 @@ async function fetchPendingCount() {
       console.error('Failed to fetch pending applications count:', error)
     }
   }
+  try {
+    const res = await notificationApi.unreadCount()
+    unreadNotifCount.value = res.data.unread_count || 0
+  } catch {}
 }
 
 async function handleLogout() {
@@ -507,10 +567,12 @@ onMounted(() => {
   handleResize()
   window.addEventListener('resize', handleResize)
   fetchPendingCount()
+  notifTimer = setInterval(fetchPendingCount, 30000)
 })
 
 onUnmounted(() => {
   window.removeEventListener('resize', handleResize)
+  if (notifTimer) clearInterval(notifTimer)
 })
 </script>
 

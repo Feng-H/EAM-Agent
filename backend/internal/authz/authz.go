@@ -38,13 +38,33 @@ func Resolve(user model.User) Scope {
 		return scope
 	}
 
-	if ids, err := repository.NewUserFactoryRepository().ListFactoryIDsByUser(user.ID); err == nil && len(ids) > 0 {
-		scope.FactoryIDs = ids
-		return scope
+	seen := make(map[uint]bool)
+	addID := func(id uint) {
+		if id > 0 && !seen[id] {
+			seen[id] = true
+			scope.FactoryIDs = append(scope.FactoryIDs, id)
+		}
 	}
 
-	if user.FactoryID != nil {
-		scope.FactoryIDs = []uint{*user.FactoryID}
+	if user.BaseID != nil && *user.BaseID > 0 && repository.DB != nil {
+		var baseFactoryIDs []uint
+		if err := repository.DB.Model(&model.Factory{}).
+			Where("base_id = ?", *user.BaseID).
+			Pluck("id", &baseFactoryIDs).Error; err == nil {
+			for _, id := range baseFactoryIDs {
+				addID(id)
+			}
+		}
+	}
+
+	if ids, err := repository.NewUserFactoryRepository().ListFactoryIDsByUser(user.ID); err == nil {
+		for _, id := range ids {
+			addID(id)
+		}
+	}
+
+	if len(scope.FactoryIDs) == 0 && user.FactoryID != nil {
+		addID(*user.FactoryID)
 	}
 	return scope
 }

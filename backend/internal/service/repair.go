@@ -38,6 +38,20 @@ type CreateOrderRequest struct {
 	ReporterID       uint
 }
 
+// SLADeadlines computes response and resolution deadlines by priority.
+func SLADeadlines(priority int, createdAt time.Time) (time.Time, time.Time) {
+	switch priority {
+	case 1:
+		return createdAt.Add(15 * time.Minute), createdAt.Add(120 * time.Minute)
+	case 2:
+		return createdAt.Add(30 * time.Minute), createdAt.Add(240 * time.Minute)
+	case 3:
+		return createdAt.Add(60 * time.Minute), createdAt.Add(480 * time.Minute)
+	default:
+		return createdAt.Add(120 * time.Minute), createdAt.Add(1440 * time.Minute)
+	}
+}
+
 func (s *RepairOrderService) CreateOrder(req *CreateOrderRequest) (*model.RepairOrder, error) {
 	// Verify equipment exists
 	equipment, err := s.equipRepo.GetByID(req.EquipmentID)
@@ -51,14 +65,18 @@ func (s *RepairOrderService) CreateOrder(req *CreateOrderRequest) (*model.Repair
 		priority = 2 // default to medium
 	}
 
+	now := time.Now()
+	respDue, resDue := SLADeadlines(priority, now)
 	order := &model.RepairOrder{
-		EquipmentID:      req.EquipmentID,
-		FaultDescription: req.FaultDescription,
-		FaultCode:        req.FaultCode,
-		Photos:           req.Photos,
-		Priority:         priority,
-		ReporterID:       req.ReporterID,
-		Status:           model.RepairPending,
+		EquipmentID:        req.EquipmentID,
+		FaultDescription:   req.FaultDescription,
+		FaultCode:          req.FaultCode,
+		Photos:             req.Photos,
+		Priority:           priority,
+		ReporterID:         req.ReporterID,
+		Status:             model.RepairPending,
+		ResponseDeadline:   &respDue,
+		ResolutionDeadline: &resDue,
 	}
 
 	if err := s.orderRepo.Create(order); err != nil {
@@ -72,6 +90,24 @@ func (s *RepairOrderService) CreateOrder(req *CreateOrderRequest) (*model.Repair
 	// Create log
 	s.createLog(order.ID, req.ReporterID, "created", "创建维修工单")
 
+	if equipment.Workshop != nil && equipment.Workshop.FactoryID > 0 {
+		var factory model.Factory
+		if err := repository.DB.First(&factory, equipment.Workshop.FactoryID).Error; err == nil && factory.AutoAssignEnabled {
+			if techID := s.pickTechnicianForEquipment(equipment, factory.ID); techID > 0 {
+				if _, err := s.AssignOrder(order.ID, techID, req.ReporterID); err == nil {
+					return s.orderRepo.GetByID(order.ID)
+				}
+			}
+		}
+		NewNotificationService().NotifyFactoryRole(
+			equipment.Workshop.FactoryID,
+			[]model.UserRole{model.RoleEngineer, model.RoleSupervisor},
+			"新维修工单待处理",
+			fmt.Sprintf("设备【%s】报修：%s", equipment.Name, req.FaultDescription),
+			"repair_request", "repair_order", order.ID, "/repair/orders",
+		)
+	}
+
 	return s.orderRepo.GetByID(order.ID)
 }
 
@@ -82,24 +118,26 @@ func (s *RepairOrderService) GetByID(id uint) (*model.RepairOrder, error) {
 
 // List returns repair orders with filtering
 type RepairOrderFilter struct {
-	Status     string
-	Priority   int
-	AssignedTo uint
-	DateFrom   time.Time
-	DateTo     time.Time
-	Page       int
-	PageSize   int
+	Status       string
+	Priority     int
+	AssignedTo   uint
+	FactoryScope repository.FactoryScope
+	DateFrom     time.Time
+	DateTo       time.Time
+	Page         int
+	PageSize     int
 }
 
 func (s *RepairOrderService) List(filter *RepairOrderFilter) (*RepairOrderListResult, error) {
 	repoFilter := repository.RepairOrderFilter{
-		Status:     filter.Status,
-		Priority:   filter.Priority,
-		AssignedTo: filter.AssignedTo,
-		DateFrom:   filter.DateFrom,
-		DateTo:     filter.DateTo,
-		Page:       filter.Page,
-		PageSize:   filter.PageSize,
+		Status:       filter.Status,
+		Priority:     filter.Priority,
+		AssignedTo:   filter.AssignedTo,
+		FactoryScope: filter.FactoryScope,
+		DateFrom:     filter.DateFrom,
+		DateTo:       filter.DateTo,
+		Page:         filter.Page,
+		PageSize:     filter.PageSize,
 	}
 
 	orders, total, err := s.orderRepo.List(repoFilter)
@@ -138,12 +176,41 @@ func (s *RepairOrderService) AssignOrder(orderID uint, assignTo uint, assignedBy
 
 	// Create log
 	s.createLog(orderID, assignedBy, tr.Action, fmt.Sprintf("指派给维修工 #%d", assignTo))
+	NewNotificationService().CreateForUsers(
+		[]uint{assignTo},
+		"您有新的维修工单",
+		fmt.Sprintf("工单 #%d 已指派给您，请及时响应处理。", orderID),
+		"repair_assigned", "repair_order", orderID, "/repair/orders",
+	)
 
 	return s.orderRepo.GetByID(orderID)
 }
 
-// AutoAssign automatically assigns pending orders to available technicians
-func (s *RepairOrderService) AutoAssign(limit int) (*AutoAssignResult, error) {
+func (s *RepairOrderService) pickTechnicianForEquipment(equipment *model.Equipment, factoryID uint) uint {
+	if equipment != nil && equipment.DedicatedMaintenanceID != nil && *equipment.DedicatedMaintenanceID > 0 {
+		if u, err := s.userRepo.GetByID(*equipment.DedicatedMaintenanceID); err == nil && u.IsActive {
+			return u.ID
+		}
+	}
+	if factoryID == 0 || repository.DB == nil {
+		return 0
+	}
+	var techs []uint
+	repository.DB.Model(&model.User{}).
+		Where("role = ? AND is_active = ?", model.RoleMaintenance, true).
+		Where("factory_id = ? OR id IN (SELECT user_id FROM user_factories WHERE factory_id = ?)", factoryID, factoryID).
+		Pluck("id", &techs)
+	if len(techs) == 0 {
+		return 0
+	}
+	return s.findLeastBusyTechnician(techs)
+}
+
+// AutoAssign automatically assigns pending orders to available technicians.
+func (s *RepairOrderService) AutoAssign(limit int, triggeredBy uint, scope repository.FactoryScope) (*AutoAssignResult, error) {
+	if limit <= 0 {
+		limit = 50
+	}
 	pendingOrders, err := s.orderRepo.GetPendingOrders()
 	if err != nil {
 		return nil, err
@@ -154,34 +221,90 @@ func (s *RepairOrderService) AutoAssign(limit int) (*AutoAssignResult, error) {
 		OrderIDs:      []uint{},
 	}
 
-	// Simple round-robin assignment based on current workload
-	// In production, this should consider skills, location, etc.
-	var technicians []uint
-	// Get users with maintenance role (simplified)
-	// TODO: Query users by role
-
-	for i, order := range pendingOrders {
-		if i >= limit {
+	for _, order := range pendingOrders {
+		if result.AssignedCount >= limit {
 			break
 		}
-
-		if len(technicians) == 0 {
-			// No technicians available
+		equip, err := s.equipRepo.GetByID(order.EquipmentID)
+		if err != nil || equip.Workshop == nil {
 			continue
 		}
-
-		// Assign to technician with least workload
-		assignee := s.findLeastBusyTechnician(technicians)
-		if assignee > 0 {
-			_, err := s.AssignOrder(order.ID, assignee, 1) // 1 for system
-			if err == nil {
-				result.AssignedCount++
-				result.OrderIDs = append(result.OrderIDs, order.ID)
+		if !scope.IsUnrestricted() {
+			allowed := false
+			for _, fid := range scope {
+				if fid == equip.Workshop.FactoryID {
+					allowed = true
+					break
+				}
 			}
+			if !allowed {
+				continue
+			}
+		}
+		techID := s.pickTechnicianForEquipment(equip, equip.Workshop.FactoryID)
+		if techID == 0 {
+			continue
+		}
+		actor := triggeredBy
+		if actor == 0 {
+			actor = order.ReporterID
+		}
+		if _, err := s.AssignOrder(order.ID, techID, actor); err == nil {
+			result.AssignedCount++
+			result.OrderIDs = append(result.OrderIDs, order.ID)
 		}
 	}
 
 	return result, nil
+}
+
+// CheckSLABreaches scans open repair orders and escalates overdue ones.
+func (s *RepairOrderService) CheckSLABreaches() (int, error) {
+	if repository.DB == nil {
+		return 0, nil
+	}
+	now := time.Now()
+	var orders []model.RepairOrder
+	err := repository.DB.Preload("Equipment.Workshop").
+		Where("status IN ?", []model.RepairStatus{model.RepairPending, model.RepairAssigned, model.RepairInProgress}).
+		Where("(status IN ? AND response_deadline IS NOT NULL AND response_deadline < ?) OR (status = ? AND resolution_deadline IS NOT NULL AND resolution_deadline < ?)",
+			[]model.RepairStatus{model.RepairPending, model.RepairAssigned}, now, model.RepairInProgress, now).
+		Find(&orders).Error
+	if err != nil {
+		return 0, err
+	}
+
+	escalated := 0
+	notif := NewNotificationService()
+	for _, o := range orders {
+		if o.Equipment == nil || o.Equipment.Workshop == nil {
+			continue
+		}
+		factoryID := o.Equipment.Workshop.FactoryID
+		if o.EscalationLevel == 0 {
+			repository.DB.Model(&o).Updates(map[string]interface{}{
+				"sla_breached_at":  &now,
+				"escalation_level": 1,
+			})
+			notif.NotifyFactoryRole(
+				factoryID, []model.UserRole{model.RoleEngineer},
+				"维修工单 SLA 超时升级（一级）",
+				fmt.Sprintf("设备【%s】维修工单 #%d 已超时，请工程师介入调度。", o.Equipment.Name, o.ID),
+				"sla_timeout", "repair_order", o.ID, "/repair/orders",
+			)
+			escalated++
+		} else if o.EscalationLevel == 1 && o.SLABreachedAt != nil && now.Sub(*o.SLABreachedAt) >= 30*time.Minute {
+			repository.DB.Model(&o).Update("escalation_level", 2)
+			notif.NotifyFactoryRole(
+				factoryID, []model.UserRole{model.RoleSupervisor},
+				"维修工单 SLA 超时升级（二级）",
+				fmt.Sprintf("设备【%s】维修工单 #%d 持续超时未解决，已升级至主管。", o.Equipment.Name, o.ID),
+				"sla_timeout", "repair_order", o.ID, "/repair/orders",
+			)
+			escalated++
+		}
+	}
+	return escalated, nil
 }
 
 // StartRepair starts a repair task

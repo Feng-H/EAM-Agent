@@ -1,6 +1,9 @@
 package service
 
 import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"log"
@@ -18,7 +21,7 @@ import (
 // Phase 2: Proactive Notification Logic
 // =====================================================
 
-func (s *AgentService) Subscribe(userID uint, pushType string, enabled bool, scope any, webhookURL string) error {
+func (s *AgentService) Subscribe(userID uint, pushType string, enabled bool, scope any, webhookURL string, secret string) error {
 	scopeJSON, _ := json.Marshal(scope)
 
 	// Check if already exists
@@ -31,13 +34,16 @@ func (s *AgentService) Subscribe(userID uint, pushType string, enabled bool, sco
 		sub.Enabled = enabled
 		sub.Scope = string(scopeJSON)
 		sub.WebhookURL = webhookURL
+		if secret != "" {
+			sub.Secret = secret
+		}
 		return db.Save(&sub).Error
 	}
 
 	// Create
 	sub = model.AgentPushSubscription{
 		UserID: userID, PushType: pushType, Enabled: enabled, Scope: string(scopeJSON),
-		WebhookURL: webhookURL,
+		WebhookURL: webhookURL, Secret: secret,
 	}
 	return db.Create(&sub).Error
 }
@@ -50,57 +56,132 @@ func (s *AgentService) ListSubscriptions(userID uint) ([]model.AgentPushSubscrip
 }
 
 func (s *AgentService) NotifyEvent(eventType string, targetID uint, context map[string]interface{}) {
-	// 1. 查找所有启用且类型匹配的订阅
+	db := database.GetDB()
 	var subs []model.AgentPushSubscription
-	database.GetDB().Preload("User").Where("push_type = ? AND enabled = ?", eventType, true).Find(&subs)
+	db.Preload("User").Where("push_type = ? AND enabled = ?", eventType, true).Find(&subs)
+	if len(subs) == 0 {
+		return
+	}
 
 	for _, sub := range subs {
-		// 2. 为每个订阅用户执行权限与范围校验
-		user := model.User{}
-		if sub.UserID > 0 {
-			database.GetDB().First(&user, sub.UserID)
-		} else {
+		if sub.UserID == 0 {
+			continue
+		}
+		var user model.User
+		if err := db.First(&user, sub.UserID).Error; err != nil {
 			continue
 		}
 
-		// 检查设备是否属于该用户的工厂范围
-		var equipment model.Equipment
-		if err := database.GetDB().Joins("JOIN workshops ON workshops.id = equipment.workshop_id").First(&equipment, targetID).Error; err != nil {
-			continue
-		}
-		{
-			var workshop model.Workshop
-			database.GetDB().First(&workshop, equipment.WorkshopID)
-			if !authz.CanAccessFactory(user, workshop.FactoryID) {
-				continue // 跨工厂，跳过此订阅者
+		// Factory scope check: either from context["factory_id"] or from equipment targetID
+		var factoryID uint
+		if fid, ok := context["factory_id"].(uint); ok && fid > 0 {
+			factoryID = fid
+		} else if targetID > 0 {
+			var equip model.Equipment
+			if err := db.First(&equip, targetID).Error; err == nil {
+				var ws model.Workshop
+				if err := db.First(&ws, equip.WorkshopID).Error; err == nil {
+					factoryID = ws.FactoryID
+				}
 			}
 		}
-
-		// 3. 在用户上下文中执行分析 (确保 RUL/TCO 等逻辑应用了正确的工厂参数，且报错能被捕捉)
-		prediction, err := s.predictiveAnalyzer.PredictRUL(targetID, user)
-		if err != nil || prediction.EstimatedRULDays >= 7 {
+		if factoryID > 0 && !authz.CanAccessFactory(user, factoryID) {
 			continue
 		}
 
-		// 4. 创建 Artifact (如果尚未为此事件创建，或需要个性化)
-		// 注意：实际生产中可能需要一个缓存避免重复创建完全一样的 Artifact，这里简化为每人一个或共享
-		artifact := &model.AgentArtifact{
+		artifact := s.buildEventArtifact(eventType, targetID, user, context)
+		if artifact == nil {
+			continue
+		}
+		_ = s.repo.CreateArtifact(artifact)
+		go s.deliverPush(sub, eventType, artifact)
+	}
+}
+
+func (s *AgentService) buildEventArtifact(eventType string, targetID uint, user model.User, ctx map[string]interface{}) *model.AgentArtifact {
+	title, _ := ctx["title"].(string)
+	summary, _ := ctx["summary"].(string)
+	riskLevel, _ := ctx["risk_level"].(string)
+	if riskLevel == "" {
+		riskLevel = "medium"
+	}
+
+	switch eventType {
+	case "predictive_maintenance":
+		var equipment model.Equipment
+		if err := database.GetDB().First(&equipment, targetID).Error; err != nil {
+			return nil
+		}
+		prediction, err := s.predictiveAnalyzer.PredictRUL(targetID, user)
+		if err != nil || prediction.EstimatedRULDays >= 7 {
+			return nil
+		}
+		return &model.AgentArtifact{
 			ArtifactType: "proactive_push",
 			Title:        "设备停机风险预警",
 			Summary:      fmt.Sprintf("Agent 自动巡检发现风险：设备【%s】预计剩余健康寿命仅剩 %d 天，建议立即干预。", equipment.Name, prediction.EstimatedRULDays),
 			ResultJSON:   "{\"prediction\": \"high_risk\"}",
 			RiskLevel:    "high",
 		}
-		_ = s.repo.CreateArtifact(artifact)
+	case "ng_inspection":
+		if title == "" {
+			title = "点检异常 (NG) 告警"
+		}
+		if summary == "" {
+			summary = fmt.Sprintf("设备 #%d 点检发现异常项，已触发维修流程。", targetID)
+		}
+		riskLevel = "high"
+	case "repair_request":
+		if title == "" {
+			title = "新维修工单通知"
+		}
+		if summary == "" {
+			summary = fmt.Sprintf("设备 #%d 新增维修工单，请及时响应处理。", targetID)
+		}
+	case "low_stock":
+		if title == "" {
+			title = "备件低库存预警"
+		}
+		if summary == "" {
+			summary = fmt.Sprintf("备件 #%d 库存低于安全阈值，请及时申购补货。", targetID)
+		}
+	case "sla_timeout":
+		if title == "" {
+			title = "工单 SLA 超时升级"
+		}
+		if summary == "" {
+			summary = fmt.Sprintf("工单 #%d 已超出 SLA 处理时限，请主管/工程师介入。", targetID)
+		}
+		riskLevel = "high"
+	case "agent_proposal":
+		if title == "" {
+			title = "Agent 操作提案待确认"
+		}
+		if summary == "" {
+			summary = fmt.Sprintf("Agent 发起了一项操作提案 (#%d)，请审核确认。", targetID)
+		}
+	default:
+		if title == "" || summary == "" {
+			return nil
+		}
+	}
 
-		// 5. 投递
-		go s.deliverPush(sub, artifact)
+	ctxJSON, _ := json.Marshal(ctx)
+	return &model.AgentArtifact{
+		ArtifactType: "proactive_push",
+		Title:        title,
+		Summary:      summary,
+		ResultJSON:   string(ctxJSON),
+		RiskLevel:    riskLevel,
 	}
 }
 
-func (s *AgentService) deliverPush(sub model.AgentPushSubscription, artifact *model.AgentArtifact) {
+func (s *AgentService) deliverPush(sub model.AgentPushSubscription, eventType string, artifact *model.AgentArtifact) {
+	if eventType == "" {
+		eventType = "agent_alert"
+	}
 	payload := map[string]interface{}{
-		"event":       "agent_alert",
+		"event":       eventType,
 		"artifact_id": artifact.ID,
 		"title":       artifact.Title,
 		"summary":     artifact.Summary,
@@ -120,8 +201,12 @@ func (s *AgentService) deliverPush(sub model.AgentPushSubscription, artifact *mo
 	if sub.WebhookURL != "" {
 		req, _ := http.NewRequest("POST", sub.WebhookURL, strings.NewReader(string(body)))
 		req.Header.Set("Content-Type", "application/json")
-		req.Header.Set("X-EMS-Event", "agent_alert")
-		// Future: Sign payload with sub.Secret
+		req.Header.Set("X-EMS-Event", eventType)
+		if sub.Secret != "" {
+			mac := hmac.New(sha256.New, []byte(sub.Secret))
+			mac.Write(body)
+			req.Header.Set("X-EMS-Signature", "sha256="+hex.EncodeToString(mac.Sum(nil)))
+		}
 
 		client := &http.Client{Timeout: 10 * time.Second}
 		resp, err := client.Do(req)
@@ -160,10 +245,7 @@ func (s *AgentService) ReflectAndLearn(convID uint, userID uint) {
 	}
 	s.asyncExtractKnowledge(history, convID)
 	s.asyncExtractSkill(history, convID)
-	s.asyncCollectExperience(history, userID)
 }
-
-func (s *AgentService) asyncCollectExperience(history []model.AgentMessage, userID uint) {}
 
 func (s *AgentService) asyncExtractKnowledge(history []model.AgentMessage, convID uint) {
 	p := s.promptTool.BuildKnowledgeExtractionPrompt(history)

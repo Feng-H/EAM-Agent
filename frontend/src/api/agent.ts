@@ -129,6 +129,23 @@ export const agentApi = {
   deleteAPIKey: (id: number) =>
     request.delete(`/auth/apikeys/${id}`),
 
+  // Human-in-the-loop Proposals
+  listProposals: (status?: string) =>
+    request.get<{ items: any[] }>('/agent/proposals', { params: { status } }),
+  createProposal: (data: {
+    factory_id: number
+    action_type: string
+    title: string
+    summary?: string
+    payload: Record<string, any>
+    evidence_ids?: string[]
+    required_role?: string
+  }) => request.post<any>('/agent/proposals', data),
+  confirmProposal: (id: number) =>
+    request.post<any>(`/agent/proposals/${id}/confirm`),
+  rejectProposal: (id: number) =>
+    request.post<any>(`/agent/proposals/${id}/reject`),
+
   // =====================================================
   // Tool Discovery (P2)
   // =====================================================

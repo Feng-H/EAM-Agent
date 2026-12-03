@@ -48,6 +48,8 @@ type User struct {
 	FirstLogin         bool     `json:"first_login" gorm:"default:true"`
 	FactoryID          *uint    `json:"factory_id"`
 	Factory            *Factory `json:"factory,omitempty" gorm:"foreignKey:FactoryID"`
+	BaseID             *uint    `json:"base_id"`
+	Base               *Base    `json:"base,omitempty" gorm:"foreignKey:BaseID"`
 	LarkOpenID         *string  `json:"lark_openid" gorm:"column:lark_openid;size:100;uniqueIndex"`
 	LarkAppID          *string  `json:"lark_app_id" gorm:"size:100"`
 	LarkAppSecret      *string  `json:"lark_app_secret" gorm:"size:255"`
@@ -64,11 +66,12 @@ type Base struct {
 
 type Factory struct {
 	BaseModel
-	BaseID    uint       `json:"base_id" gorm:"not null"`
-	Base      *Base      `json:"base,omitempty" gorm:"foreignKey:BaseID"`
-	Code      string     `json:"code" gorm:"size:50;uniqueIndex;not null"`
-	Name      string     `json:"name" gorm:"size:100;not null"`
-	Workshops []Workshop `json:"workshops,omitempty" gorm:"foreignKey:FactoryID"`
+	BaseID            uint       `json:"base_id" gorm:"not null"`
+	Base              *Base      `json:"base,omitempty" gorm:"foreignKey:BaseID"`
+	Code              string     `json:"code" gorm:"size:50;uniqueIndex;not null"`
+	Name              string     `json:"name" gorm:"size:100;not null"`
+	AutoAssignEnabled bool       `json:"auto_assign_enabled" gorm:"default:false"`
+	Workshops         []Workshop `json:"workshops,omitempty" gorm:"foreignKey:FactoryID"`
 }
 
 type Workshop struct {
@@ -100,6 +103,7 @@ type Equipment struct {
 	Model            string    `json:"model" gorm:"size:100"`
 	Spec             string    `json:"spec" gorm:"size:255"`
 	Status           string    `json:"status" gorm:"size:20;default:'running';index"`
+	LifecyclePhase   string    `json:"lifecycle_phase" gorm:"size:30;default:'in_service';index"`
 	QRCode           string    `json:"qr_code" gorm:"size:100;uniqueIndex"`
 	
 	PurchasePrice    float64    `json:"purchase_price" gorm:"type:decimal(12,2);default:0"`
@@ -212,6 +216,10 @@ type RepairOrder struct {
 	ConfirmedAt      *time.Time `json:"confirmed_at"`
 	AuditedAt        *time.Time `json:"audited_at"`
 	ClosedAt         *time.Time `json:"closed_at"`
+	ResponseDeadline *time.Time `json:"response_deadline"`
+	ResolutionDeadline *time.Time `json:"resolution_deadline"`
+	SLABreachedAt    *time.Time `json:"sla_breached_at"`
+	EscalationLevel  int        `json:"escalation_level" gorm:"default:0"`
 	Solution         string     `json:"solution" gorm:"type:text"`
 	Photos           pq.StringArray   `json:"photos" gorm:"type:text[]"`
 	Logs             []RepairLog `json:"logs,omitempty" gorm:"foreignKey:OrderID"`
@@ -593,7 +601,93 @@ func AllModels() []interface{} {
 		&AgentPushSubscription{},
 		&UserAPIKey{},
 		&UserFactory{},
+		&Notification{},
+		&AgentProposal{},
+		&EquipmentLifecycleOrder{},
+		&SparePartRequisition{},
+		&SparePartTransfer{},
 	}
+}
+
+// EquipmentLifecycleOrder tracks acceptance, transfer, mothball, unseal, and scrap approvals.
+type EquipmentLifecycleOrder struct {
+	BaseModel
+	EquipmentID    uint       `json:"equipment_id" gorm:"not null;index"`
+	Equipment      *Equipment `json:"equipment,omitempty" gorm:"foreignKey:EquipmentID"`
+	FactoryID      uint       `json:"factory_id" gorm:"not null;index"`
+	OrderType      string     `json:"order_type" gorm:"size:30;not null"` // acceptance, transfer, mothball, unseal, scrap
+	FromWorkshopID *uint      `json:"from_workshop_id"`
+	ToWorkshopID   *uint      `json:"to_workshop_id"`
+	Reason         string     `json:"reason" gorm:"type:text"`
+	Status         string     `json:"status" gorm:"size:20;default:'pending';index"` // pending, approved, rejected
+	RequestedBy    uint       `json:"requested_by" gorm:"not null"`
+	ApprovedBy     *uint      `json:"approved_by"`
+	ApprovedAt     *time.Time `json:"approved_at"`
+}
+
+// SparePartRequisition tracks low-stock or manual replenishment requests.
+type SparePartRequisition struct {
+	BaseModel
+	FactoryID   uint       `json:"factory_id" gorm:"not null;index"`
+	SparePartID uint       `json:"spare_part_id" gorm:"not null;index"`
+	SparePart   *SparePart `json:"spare_part,omitempty" gorm:"foreignKey:SparePartID"`
+	Quantity    int        `json:"quantity" gorm:"not null"`
+	ReceivedQty int        `json:"received_qty" gorm:"default:0"`
+	Reason      string     `json:"reason" gorm:"type:text"`
+	Status      string     `json:"status" gorm:"size:30;default:'pending_approval';index"` // draft, pending_approval, ordered, received, rejected
+	RequestedBy uint       `json:"requested_by" gorm:"not null"`
+	ApprovedBy  *uint      `json:"approved_by"`
+	ApprovedAt  *time.Time `json:"approved_at"`
+	ReceivedAt  *time.Time `json:"received_at"`
+}
+
+// SparePartTransfer tracks two-step cross-factory spare part movements.
+type SparePartTransfer struct {
+	BaseModel
+	FromFactoryID uint       `json:"from_factory_id" gorm:"not null;index"`
+	ToFactoryID   uint       `json:"to_factory_id" gorm:"not null;index"`
+	SparePartID   uint       `json:"spare_part_id" gorm:"not null;index"`
+	SparePart     *SparePart `json:"spare_part,omitempty" gorm:"foreignKey:SparePartID"`
+	Quantity      int        `json:"quantity" gorm:"not null"`
+	Status        string     `json:"status" gorm:"size:20;default:'shipped';index"` // shipped, received
+	ShippedBy     uint       `json:"shipped_by" gorm:"not null"`
+	ShippedAt     time.Time  `json:"shipped_at"`
+	ReceivedBy    *uint      `json:"received_by"`
+	ReceivedAt    *time.Time `json:"received_at"`
+}
+
+// Notification stores persisted in-app alerts for assignments, SLA escalations,
+// low stock, NG inspections, and Agent proposals.
+type Notification struct {
+	BaseModel
+	UserID     uint       `json:"user_id" gorm:"not null;index"`
+	Title      string     `json:"title" gorm:"size:200;not null"`
+	Content    string     `json:"content" gorm:"type:text;not null"`
+	Type       string     `json:"type" gorm:"size:50;not null;index"`
+	TargetType string     `json:"target_type" gorm:"size:50"`
+	TargetID   uint       `json:"target_id"`
+	Link       string     `json:"link" gorm:"size:255"`
+	IsRead     bool       `json:"is_read" gorm:"default:false;index"`
+	ReadAt     *time.Time `json:"read_at"`
+}
+
+// AgentProposal holds a human-in-the-loop write draft proposed by an Agent
+// tool. Domain state only changes once an authorized user confirms it.
+type AgentProposal struct {
+	BaseModel
+	ProposerUserID uint       `json:"proposer_user_id" gorm:"not null;index"`
+	FactoryID      uint       `json:"factory_id" gorm:"not null;index"`
+	ActionType     string     `json:"action_type" gorm:"size:50;not null"`
+	Title          string     `json:"title" gorm:"size:200;not null"`
+	Summary        string     `json:"summary" gorm:"type:text"`
+	PayloadJSON    string     `json:"payload_json" gorm:"type:text;not null"`
+	EvidenceIDs    string     `json:"evidence_ids" gorm:"type:text"`
+	RequiredRole   string     `json:"required_role" gorm:"size:30;default:'engineer'"`
+	Status         string     `json:"status" gorm:"size:20;default:'pending';index"`
+	ConfirmedBy    *uint      `json:"confirmed_by"`
+	ConfirmedAt    *time.Time `json:"confirmed_at"`
+	ResultMessage  string     `json:"result_message" gorm:"type:text"`
+	ExpiresAt      *time.Time `json:"expires_at"`
 }
 
 // UserFactory grants a user access to one factory. A user's effective factory

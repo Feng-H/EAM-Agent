@@ -538,8 +538,8 @@ func (s *EquipmentService) Enable(id uint) error {
 	return s.repo.Update(equipment)
 }
 
-func (s *EquipmentService) GetStatistics() (*EquipmentStatistics, error) {
-	stats, err := s.repo.GetStatistics()
+func (s *EquipmentService) GetStatistics(scope repository.FactoryScope) (*EquipmentStatistics, error) {
+	stats, err := s.repo.GetStatistics(scope)
 	if err != nil {
 		return nil, err
 	}

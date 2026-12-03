@@ -23,7 +23,7 @@ func (r *RepairOrderRepository) Create(order *model.RepairOrder) error {
 
 func (r *RepairOrderRepository) GetByID(id uint) (*model.RepairOrder, error) {
 	var order model.RepairOrder
-	err := r.db.Preload("Equipment").Preload("Equipment.Type").
+	err := r.db.Preload("Equipment").Preload("Equipment.Type").Preload("Equipment.Workshop").
 		Preload("Reporter").Preload("Assignee").
 		Preload("CostDetail").
 		First(&order, id).Error
@@ -34,14 +34,15 @@ func (r *RepairOrderRepository) GetByID(id uint) (*model.RepairOrder, error) {
 }
 
 type RepairOrderFilter struct {
-	Status     string
-	Priority   int
-	AssignedTo uint
-	FactoryID  uint // Filter by factory
-	DateFrom   time.Time
-	DateTo     time.Time
-	Page       int
-	PageSize   int
+	Status       string
+	Priority     int
+	AssignedTo   uint
+	FactoryID    uint // Filter by factory
+	FactoryScope FactoryScope
+	DateFrom     time.Time
+	DateTo       time.Time
+	Page         int
+	PageSize     int
 }
 
 func (r *RepairOrderRepository) List(filter RepairOrderFilter) ([]model.RepairOrder, int64, error) {
@@ -50,10 +51,19 @@ func (r *RepairOrderRepository) List(filter RepairOrderFilter) ([]model.RepairOr
 
 	query := r.db.Model(&model.RepairOrder{})
 
-	if filter.FactoryID > 0 {
+	if filter.FactoryID > 0 || !filter.FactoryScope.IsUnrestricted() {
 		query = query.Joins("JOIN equipment ON repair_orders.equipment_id = equipment.id").
-			Joins("JOIN workshops ON equipment.workshop_id = workshops.id").
-			Where("workshops.factory_id = ?", filter.FactoryID)
+			Joins("JOIN workshops ON equipment.workshop_id = workshops.id")
+		if filter.FactoryID > 0 {
+			query = query.Where("workshops.factory_id = ?", filter.FactoryID)
+		}
+		if !filter.FactoryScope.IsUnrestricted() {
+			if len(filter.FactoryScope) == 0 {
+				query = query.Where("1 = 0")
+			} else {
+				query = query.Where("workshops.factory_id IN ?", []uint(filter.FactoryScope))
+			}
+		}
 	}
 
 	if filter.Status != "" {

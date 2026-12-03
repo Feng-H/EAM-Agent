@@ -26,6 +26,8 @@ EAM-Agent 的全部长期文档都在本目录。历史设计稿、旧部署说�
 | [../GLOSSARY.md](../GLOSSARY.md) | 领域词汇（代码/提交/评审统一用词） | 出现新概念时 |
 | [KNOWN_ISSUES.md](./KNOWN_ISSUES.md) | 已核实但未修复的问题与验证方式 | 修复后删除条目 |
 | [adr/0001-eam-scope-not-mes.md](./adr/0001-eam-scope-not-mes.md) | 为什么 EAM 不扩展成 MES；生产系统另开项目 | 范围边界变化时 |
+| [adr/0002-equipment-lifecycle-and-agent-proposals.md](./adr/0002-equipment-lifecycle-and-agent-proposals.md) | 设备正交双状态与 Agent 提案人工确认架构决策 | 状态机或 Agent 写边界变化时 |
+| [ROADMAP.md](./ROADMAP.md) | P0–P2 需求、架构演进路线图与验收标准 | 里程碑推进时 |
 | [EXCAVATOR_DEMO.md](./EXCAVATOR_DEMO.md) | 挖机生产线调研与 demo 数据映射（设备视角，非 MES） | 产线 demo 变化时 |
 | [../CHANGELOG.md](../CHANGELOG.md) | 版本变更 | 每次发布 |
 | [../AGENTS.md](../AGENTS.md) | AI Agent 开发规约与工程门禁 | 流程变化时 |

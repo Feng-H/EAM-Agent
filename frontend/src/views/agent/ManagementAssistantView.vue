@@ -159,7 +159,21 @@
       <!-- 右侧：预测性洞察面板 -->
       <aside class="context-panel">
         <el-card shadow="never" class="prediction-card">
-          <template #header><div class="card-header">设备实时工况 (CNC-001)</div></template>
+          <template #header>
+            <div class="card-header" style="display: flex; align-items: center; justify-content: space-between; gap: 8px;">
+              <span>设备实时工况</span>
+              <el-select
+                v-if="equipmentList.length > 0"
+                v-model="selectedEquipmentId"
+                size="small"
+                filterable
+                style="width: 140px;"
+                @change="(val: number) => loadPrediction(val)"
+              >
+                <el-option v-for="eq in equipmentList" :key="eq.id" :label="eq.code || eq.name" :value="eq.id" />
+              </el-select>
+            </div>
+          </template>
           <div v-if="prediction" class="prediction-content">
             <div class="stat-main">
               <el-progress 
@@ -197,7 +211,7 @@
           <template #header><div class="card-header">AI 学习记录</div></template>
           <div class="learning-stats">
              <div class="l-item"><strong>{{ draftCount }}</strong><span>新知识</span></div>
-             <div class="l-item"><strong>12</strong><span>已获技能</span></div>
+             <div class="l-item"><strong>{{ skillCount }}</strong><span>已获技能</span></div>
           </div>
         </el-card>
       </aside>
@@ -388,7 +402,10 @@ const conversations = ref<ConversationResponse[]>([])
 const messages = ref<any[]>([])
 const knowledgeDrafts = ref<AgentKnowledge[]>([])
 const draftCount = ref(0)
+const skillCount = ref(0)
 const equipmentTypes = ref<EquipmentType[]>([])
+const equipmentList = ref<any[]>([])
+const selectedEquipmentId = ref<number | null>(null)
 const prediction = ref<any>(null)
 
 const customColors = [
@@ -443,9 +460,13 @@ async function handleRunRepairAudit() {
     duration: 0
   })
   try {
+    const endDate = new Date()
+    const startDate = new Date()
+    startDate.setDate(endDate.getDate() - 30)
+    const fmt = (d: Date) => d.toISOString().slice(0, 10)
     const res = await agentApi.auditRepair({
       equipment_type_id: auditForm.value.equipment_type_id,
-      time_range: { start_date: '2026-01-01', end_date: '2026-04-26' }
+      time_range: { start_date: fmt(startDate), end_date: fmt(endDate) }
     })
     auditResult.value = res.data
     loadingMsg.close()
@@ -491,7 +512,19 @@ async function loadDrafts() {
   }
 }
 
-async function loadPrediction(id: number = 1) {
+async function loadSkills() {
+  try {
+    const res = await agentApi.listSkills('confirmed')
+    if (res && Array.isArray(res.data)) {
+      skillCount.value = res.data.length
+    }
+  } catch (e) {
+    console.error('Failed to load skills', e)
+  }
+}
+
+async function loadPrediction(id?: number) {
+  if (!id) return
   try {
     const res = await agentApi.getEquipmentPrediction(id)
     prediction.value = res.data
@@ -542,7 +575,18 @@ onMounted(async () => {
   }
   loadConversations()
   loadDrafts()
-  loadPrediction(1)
+  loadSkills()
+  try {
+    const eqRes = await equipmentApi.getList({ page: 1, page_size: 20 })
+    const items = (eqRes.data as any)?.items || []
+    equipmentList.value = items
+    if (items.length > 0) {
+      selectedEquipmentId.value = items[0].id
+      loadPrediction(items[0].id)
+    }
+  } catch (e) {
+    console.error('Failed to load equipment list', e)
+  }
   fetchLarkConfig()
 })
 </script>

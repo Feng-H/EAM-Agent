@@ -57,15 +57,21 @@ func (s *PolicyService) ValidateScope(ctx *AgentContext, requestedFactoryID *uin
 		return nil
 	}
 
-	// Others are restricted to their factory
-	if requestedFactoryID != nil && ctx.FactoryID != nil && *requestedFactoryID != *ctx.FactoryID {
-		return fmt.Errorf("FORBIDDEN_SCOPE: access to other factory is denied")
+	allowed := ctx.FactoryIDs
+	if len(allowed) == 0 && ctx.FactoryID != nil {
+		allowed = []uint{*ctx.FactoryID}
 	}
-	
-	// If user has no factory_id but is not admin, they might be restricted
-	if ctx.Role != string(model.RoleAdmin) && ctx.FactoryID == nil {
-		// This depends on business logic, for now assume they can't see anything
+	if len(allowed) == 0 {
 		return fmt.Errorf("FORBIDDEN_SCOPE: user has no authorized factory")
+	}
+
+	if requestedFactoryID != nil {
+		for _, id := range allowed {
+			if id == *requestedFactoryID {
+				return nil
+			}
+		}
+		return fmt.Errorf("FORBIDDEN_SCOPE: access to other factory is denied")
 	}
 
 	return nil

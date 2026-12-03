@@ -701,6 +701,14 @@ func GetEquipmentByQRCode(c *gin.Context) {
 		return
 	}
 
+	if equipment.Workshop != nil {
+		u, _ := currentUser(c)
+		if !authz.Resolve(u).Allows(equipment.Workshop.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权查看其他工厂的设备资产"})
+			return
+		}
+	}
+
 	c.JSON(http.StatusOK, equipmentToResponse(equipment))
 }
 
@@ -726,6 +734,14 @@ func GetEquipmentQRCode(c *gin.Context) {
 		return
 	}
 
+	if equipment.Workshop != nil {
+		u, _ := currentUser(c)
+		if !authz.Resolve(u).Allows(equipment.Workshop.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权查看其他工厂的设备资产"})
+			return
+		}
+	}
+
 	// Generate QR code (using the unique qr_code field)
 	png, err := qrcode.GenerateForQRCode(equipment.QRCode)
 	if err != nil {
@@ -744,6 +760,56 @@ func GetEquipmentQRCode(c *gin.Context) {
 	})
 }
 
+func canManageEquipmentRole(c *gin.Context) bool {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+		return false
+	}
+	return true
+}
+
+func checkWorkshopFactoryAccess(c *gin.Context, workshopID uint) bool {
+	u, ok := currentUser(c)
+	if !ok {
+		return false
+	}
+	scope := authz.Resolve(u)
+	if scope.Unrestricted {
+		return true
+	}
+	ws, err := workshopService.GetByID(workshopID)
+	if err != nil {
+		handleServiceError(c, err)
+		return false
+	}
+	if !scope.Allows(ws.FactoryID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作其他工厂的设备"})
+		return false
+	}
+	return true
+}
+
+func checkEquipmentFactoryAccess(c *gin.Context, equipID uint) bool {
+	u, ok := currentUser(c)
+	if !ok {
+		return false
+	}
+	scope := authz.Resolve(u)
+	if scope.Unrestricted {
+		return true
+	}
+	existing, err := equipmentService.GetByID(equipID)
+	if err != nil {
+		handleServiceError(c, err)
+		return false
+	}
+	if existing.Workshop != nil && !scope.Allows(existing.Workshop.FactoryID) {
+		c.JSON(http.StatusForbidden, gin.H{"error": "无权操作其他工厂的设备"})
+		return false
+	}
+	return true
+}
+
 // CreateEquipment creates new equipment
 // @Summary Create equipment
 // @Tags equipment
@@ -755,8 +821,7 @@ func CreateEquipment(c *gin.Context) {
 		return
 	}
 
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
-		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+	if !canManageEquipmentRole(c) || !checkWorkshopFactoryAccess(c, req.WorkshopID) {
 		return
 	}
 
@@ -799,8 +864,10 @@ func UpdateEquipment(c *gin.Context) {
 		return
 	}
 
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
-		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+	if !canManageEquipmentRole(c) || !checkEquipmentFactoryAccess(c, uint(id)) {
+		return
+	}
+	if req.WorkshopID > 0 && !checkWorkshopFactoryAccess(c, req.WorkshopID) {
 		return
 	}
 
@@ -861,8 +928,7 @@ func ScrapEquipment(c *gin.Context) {
 		return
 	}
 
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
-		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+	if !canManageEquipmentRole(c) || !checkEquipmentFactoryAccess(c, uint(id)) {
 		return
 	}
 
@@ -885,8 +951,7 @@ func SealEquipment(c *gin.Context) {
 		return
 	}
 
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
-		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+	if !canManageEquipmentRole(c) || !checkEquipmentFactoryAccess(c, uint(id)) {
 		return
 	}
 
@@ -909,8 +974,7 @@ func EnableEquipment(c *gin.Context) {
 		return
 	}
 
-	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" {
-		response.Error(c, http.StatusForbidden, errors.New("Insufficient permissions"))
+	if !canManageEquipmentRole(c) || !checkEquipmentFactoryAccess(c, uint(id)) {
 		return
 	}
 
@@ -927,7 +991,21 @@ func EnableEquipment(c *gin.Context) {
 // @Tags equipment
 // @Router /equipment/statistics [get]
 func GetEquipmentStatistics(c *gin.Context) {
-	stats, err := equipmentService.GetStatistics()
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	scope := authz.Resolve(u)
+	var repoScope repository.FactoryScope
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			repoScope = repository.FactoryScope{}
+		} else {
+			repoScope = repository.FactoryScope(scope.FactoryIDs)
+		}
+	}
+
+	stats, err := equipmentService.GetStatistics(repoScope)
 	if err != nil {
 		response.Error(c, http.StatusInternalServerError, err)
 		return

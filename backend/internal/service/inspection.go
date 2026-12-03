@@ -530,6 +530,9 @@ func (s *InspectionTaskService) GenerateTasks(userID uint, req *GenerateTasksReq
 			errors = append(errors, fmt.Sprintf("Equipment %d: not found", equipID))
 			continue
 		}
+		if equipment.LifecyclePhase == "mothballed" || equipment.LifecyclePhase == "scrapped" {
+			continue
+		}
 
 		// Get template for equipment type
 		templates, _ := repository.NewInspectionTemplateRepository().GetByEquipmentTypeID(equipment.TypeID)

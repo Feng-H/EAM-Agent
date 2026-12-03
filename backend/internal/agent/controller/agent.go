@@ -602,6 +602,7 @@ func (ctrl *AgentController) Subscribe(c *gin.Context) {
 		Enabled    bool   `json:"enabled"`
 		Scope      any    `json:"scope"`
 		WebhookURL string `json:"webhook_url"`
+		Secret     string `json:"secret"`
 	}
 	if err := c.ShouldBindJSON(&req); err != nil {
 		c.JSON(http.StatusBadRequest, dto.AgentErrorEnvelope{
@@ -615,7 +616,7 @@ func (ctrl *AgentController) Subscribe(c *gin.Context) {
 	if !ok {
 		return
 	}
-	err := ctrl.agentService.Subscribe(userID, req.PushType, req.Enabled, req.Scope, req.WebhookURL)
+	err := ctrl.agentService.Subscribe(userID, req.PushType, req.Enabled, req.Scope, req.WebhookURL, req.Secret)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, dto.AgentErrorEnvelope{
 			Success: false,
@@ -643,6 +644,98 @@ func (ctrl *AgentController) ListSubscriptions(c *gin.Context) {
 		return
 	}
 	c.JSON(http.StatusOK, subs)
+}
+
+// =====================================================
+// Human-in-the-loop Agent Proposals
+// =====================================================
+
+func (ctrl *AgentController) resolveProposalUser(c *gin.Context) (model.User, bool) {
+	userID, _, ok := requireAuth(c)
+	if !ok {
+		return model.User{}, false
+	}
+	var u model.User
+	if err := database.GetDB().First(&u, userID).Error; err != nil {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "user not found"})
+		return model.User{}, false
+	}
+	return u, true
+}
+
+func (ctrl *AgentController) ListProposals(c *gin.Context) {
+	user, ok := ctrl.resolveProposalUser(c)
+	if !ok {
+		return
+	}
+	items, err := ctrl.agentService.ListProposals(user, c.Query("status"))
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"items": items})
+}
+
+func (ctrl *AgentController) CreateProposal(c *gin.Context) {
+	user, ok := ctrl.resolveProposalUser(c)
+	if !ok {
+		return
+	}
+	var req struct {
+		FactoryID    uint                   `json:"factory_id" binding:"required"`
+		ActionType   string                 `json:"action_type" binding:"required"`
+		Title        string                 `json:"title" binding:"required"`
+		Summary      string                 `json:"summary"`
+		Payload      map[string]interface{} `json:"payload" binding:"required"`
+		EvidenceIDs  []string               `json:"evidence_ids"`
+		RequiredRole string                 `json:"required_role"`
+	}
+	if err := c.ShouldBindJSON(&req); err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	p, err := ctrl.agentService.CreateProposal(user, req.FactoryID, req.ActionType, req.Title, req.Summary, req.Payload, req.EvidenceIDs, req.RequiredRole)
+	if err != nil {
+		c.JSON(http.StatusForbidden, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusCreated, p)
+}
+
+func (ctrl *AgentController) ConfirmProposal(c *gin.Context) {
+	user, ok := ctrl.resolveProposalUser(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	p, err := ctrl.agentService.ConfirmProposal(uint(id), user)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, p)
+}
+
+func (ctrl *AgentController) RejectProposal(c *gin.Context) {
+	user, ok := ctrl.resolveProposalUser(c)
+	if !ok {
+		return
+	}
+	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
+		return
+	}
+	p, err := ctrl.agentService.RejectProposal(uint(id), user)
+	if err != nil {
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, p)
 }
 
 // GetEquipmentPrediction returns RUL and TCO for a specific equipment

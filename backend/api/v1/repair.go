@@ -5,9 +5,11 @@ import (
 	"strconv"
 	"time"
 
+	"github.com/ems/backend/internal/authz"
 	"github.com/ems/backend/internal/dto"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/model"
+	"github.com/ems/backend/internal/repository"
 	"github.com/ems/backend/internal/service"
 	"github.com/gin-gonic/gin"
 )
@@ -78,12 +80,27 @@ func ListRepairOrders(c *gin.Context) {
 		query.PageSize = 20
 	}
 
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	scope := authz.Resolve(u)
+	var repoScope repository.FactoryScope
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			repoScope = repository.FactoryScope{}
+		} else {
+			repoScope = repository.FactoryScope(scope.FactoryIDs)
+		}
+	}
+
 	filter := &service.RepairOrderFilter{
-		Status:     query.Status,
-		Priority:   query.Priority,
-		AssignedTo: query.AssignedTo,
-		Page:       query.Page,
-		PageSize:   query.PageSize,
+		Status:       query.Status,
+		Priority:     query.Priority,
+		AssignedTo:   query.AssignedTo,
+		FactoryScope: repoScope,
+		Page:         query.Page,
+		PageSize:     query.PageSize,
 	}
 
 	if query.DateFrom != "" {
@@ -127,12 +144,19 @@ func GetRepairOrder(c *gin.Context) {
 
 	order, err := repairOrderService.GetByID(uint(id))
 	if err != nil {
-		if err == service.ErrNotFound {
-			c.JSON(http.StatusNotFound, gin.H{"error": "Order not found"})
+		handleServiceError(c, err)
+		return
+	}
+
+	if order.Equipment != nil && order.Equipment.Workshop != nil {
+		u, ok := currentUser(c)
+		if !ok {
 			return
 		}
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
-		return
+		if !authz.Resolve(u).Allows(order.Equipment.Workshop.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权查看其他工厂的维修工单"})
+			return
+		}
 	}
 
 	c.JSON(http.StatusOK, dto.RepairOrderDetailResponse{
@@ -150,11 +174,31 @@ func AssignRepairOrder(c *gin.Context) {
 		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
 		return
 	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 
 	id, err := strconv.ParseUint(c.Param("id"), 10, 32)
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "Invalid ID"})
 		return
+	}
+
+	existing, err := repairOrderService.GetByID(uint(id))
+	if err != nil {
+		handleServiceError(c, err)
+		return
+	}
+	if existing.Equipment != nil && existing.Equipment.Workshop != nil {
+		u, ok := currentUser(c)
+		if !ok {
+			return
+		}
+		if !authz.Resolve(u).Allows(existing.Equipment.Workshop.FactoryID) {
+			c.JSON(http.StatusForbidden, gin.H{"error": "无权指派其他工厂的维修工单"})
+			return
+		}
 	}
 
 	var req dto.AssignRepairRequest
@@ -165,11 +209,58 @@ func AssignRepairOrder(c *gin.Context) {
 
 	order, err := repairOrderService.AssignOrder(uint(id), req.AssignTo, userID)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		handleServiceError(c, err)
 		return
 	}
 
 	c.JSON(http.StatusOK, orderToResponse(order))
+}
+
+// AutoAssignRepairOrders triggers auto-assignment for pending repair orders.
+func AutoAssignRepairOrders(c *gin.Context) {
+	userID, exists := middleware.GetUserID(c)
+	if !exists {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "User not authenticated"})
+		return
+	}
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	scope := authz.Resolve(u)
+	var repoScope repository.FactoryScope
+	if !scope.Unrestricted {
+		if scope.FactoryIDs == nil {
+			repoScope = repository.FactoryScope{}
+		} else {
+			repoScope = repository.FactoryScope(scope.FactoryIDs)
+		}
+	}
+	limit, _ := strconv.Atoi(c.DefaultQuery("limit", "50"))
+	res, err := repairOrderService.AutoAssign(limit, userID, repoScope)
+	if err != nil {
+		handleServiceError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, res)
+}
+
+// CheckRepairSLA scans open repair orders and escalates overdue ones.
+func CheckRepairSLA(c *gin.Context) {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "supervisor" && role != "engineer" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
+	count, err := repairOrderService.CheckSLABreaches()
+	if err != nil {
+		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		return
+	}
+	c.JSON(http.StatusOK, gin.H{"escalated_count": count})
 }
 
 // StartRepair starts a repair task
@@ -196,7 +287,7 @@ func StartRepair(c *gin.Context) {
 	}
 
 	if err := repairOrderService.StartRepair(uint(id), userID); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		handleServiceError(c, err)
 		return
 	}
 
@@ -235,7 +326,7 @@ func UpdateRepair(c *gin.Context) {
 	}
 
 	if err := repairOrderService.UpdateRepair(uint(id), userID, updateReq); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		handleServiceError(c, err)
 		return
 	}
 
@@ -266,7 +357,7 @@ func ConfirmRepair(c *gin.Context) {
 	}
 
 	if err := repairOrderService.ConfirmRepair(uint(id), userID, req.Accepted, req.Comment, req.Photos); err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		handleServiceError(c, err)
 		return
 	}
 

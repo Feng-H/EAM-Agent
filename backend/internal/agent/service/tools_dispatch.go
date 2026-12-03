@@ -95,10 +95,16 @@ func (s *AgentService) handleReportRepair(user model.User, args map[string]inter
 		EquipmentID: equipID, FaultDescription: desc, Priority: priority,
 		Status: model.RepairPending, ReporterID: user.ID,
 	}
-	err := db.Create(&order).Error
-	if err != nil {
+	if err := db.Create(&order).Error; err != nil {
 		return nil, err
 	}
+	db.Model(&model.Equipment{}).Where("id = ?", equipID).Update("status", "maintenance")
+	db.Create(&model.RepairLog{
+		OrderID: order.ID,
+		UserID:  user.ID,
+		Action:  "created",
+		Content: "创建维修工单",
+	})
 	return fmt.Sprintf("Repair order #%d created successfully", order.ID), nil
 }
 
@@ -261,12 +267,12 @@ func (s *AgentService) handleUpdateRepairProgress(user model.User, args map[stri
 		return nil, fmt.Errorf("failed to append repair log: %w", err)
 	}
 
-	if order.Status == model.RepairPending || order.Status == model.RepairAssigned {
-		now := time.Now()
-		db.Model(&order).Updates(map[string]interface{}{
-			"status":     model.RepairInProgress,
-			"started_at": &now,
-		})
+	if order.Status == model.RepairAssigned {
+		tr := repairflow.MustNext(order.Status, model.RepairInProgress)
+		repairflow.Apply(&order, tr, time.Now())
+		if err := db.Save(&order).Error; err != nil {
+			return nil, fmt.Errorf("failed to advance repair order status: %w", err)
+		}
 	}
 
 	return fmt.Sprintf("Progress note recorded on repair order #%d successfully", orderID), nil
@@ -312,6 +318,9 @@ func (s *AgentService) handleCloseRepairOrder(user model.User, args map[string]i
 
 	if err := db.Save(&order).Error; err != nil {
 		return nil, fmt.Errorf("failed to update order: %w", err)
+	}
+	if tr.EquipmentBackToRunning {
+		db.Model(&model.Equipment{}).Where("id = ?", order.EquipmentID).Update("status", "running")
 	}
 
 	db.Create(&model.RepairLog{

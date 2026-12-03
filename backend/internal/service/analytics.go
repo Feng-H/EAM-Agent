@@ -180,8 +180,8 @@ func (s *AnalyticsService) GetPerformanceRanking(limit int, scope repository.Fac
 }
 
 // GetFailureAnalysis returns failure analysis by equipment type
-func (s *AnalyticsService) GetFailureAnalysis(limit int) ([]FailureAnalysis, error) {
-	results, err := s.analyticsRepo.GetFailureAnalysis(limit)
+func (s *AnalyticsService) GetFailureAnalysis(limit int, scope repository.FactoryScope) ([]FailureAnalysis, error) {
+	results, err := s.analyticsRepo.GetFailureAnalysis(limit, scope)
 	if err != nil {
 		return nil, err
 	}
@@ -200,8 +200,8 @@ func (s *AnalyticsService) GetFailureAnalysis(limit int) ([]FailureAnalysis, err
 }
 
 // GetTopFailureEquipment returns equipment with most failures
-func (s *AnalyticsService) GetTopFailureEquipment(limit int) ([]TopFailureEquipment, error) {
-	results, err := s.analyticsRepo.GetTopFailureEquipment(limit)
+func (s *AnalyticsService) GetTopFailureEquipment(limit int, scope repository.FactoryScope) ([]TopFailureEquipment, error) {
+	results, err := s.analyticsRepo.GetTopFailureEquipment(limit, scope)
 	if err != nil {
 		return nil, err
 	}

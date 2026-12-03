@@ -131,7 +131,10 @@ func (s *SparePartService) StockOut(partID, factoryID uint, quantity int, orderI
 		return ErrNotFound
 	}
 
-	db := database.GetDB()
+	db := repository.DB
+	if db == nil {
+		db = database.GetDB()
+	}
 	return db.Transaction(func(tx *gorm.DB) error {
 		// 1. Atomic decrement with stock floor condition (no overselling)
 		res := tx.Model(&model.SparePartInventory{}).

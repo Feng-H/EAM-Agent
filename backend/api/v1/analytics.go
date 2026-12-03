@@ -172,8 +172,13 @@ func GetFailureAnalysis(c *gin.Context) {
 		}
 	}
 
-	analyticsCached(c, "failures", nil, func() (int, interface{}) {
-		analysis, err := analyticsService.GetFailureAnalysis(limit)
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
+	}
+
+	analyticsCached(c, "failures", scope, func() (int, interface{}) {
+		analysis, err := analyticsService.GetFailureAnalysis(limit, scope)
 		if err != nil {
 			return http.StatusInternalServerError, gin.H{"error": err.Error()}
 		}
@@ -193,8 +198,13 @@ func GetTopFailureEquipment(c *gin.Context) {
 		}
 	}
 
-	analyticsCached(c, "top-failures", nil, func() (int, interface{}) {
-		equipment, err := analyticsService.GetTopFailureEquipment(limit)
+	scope, ok := analyticsScope(c)
+	if !ok {
+		return
+	}
+
+	analyticsCached(c, "top-failures", scope, func() (int, interface{}) {
+		equipment, err := analyticsService.GetTopFailureEquipment(limit, scope)
 		if err != nil {
 			return http.StatusInternalServerError, gin.H{"error": err.Error()}
 		}

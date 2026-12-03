@@ -74,6 +74,7 @@ type UpdateUserRequest struct {
 	Name      string `json:"name" binding:"omitempty,max=100"`
 	Role      string `json:"role" binding:"omitempty,oneof=admin supervisor engineer maintenance operator"`
 	FactoryID *uint  `json:"factory_id"`
+	BaseID    *uint  `json:"base_id"`
 	Phone     string `json:"phone" binding:"omitempty,max=20"`
 	IsActive  *bool  `json:"is_active"`
 }

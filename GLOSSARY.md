@@ -23,9 +23,18 @@ scope as any other; there is no demo *mode*. Demo accounts (`demo_supervisor`,
 
 ## Assets
 
-**Equipment** (设备) — one physical machine. Carries a QR code, an equipment
-type, a workshop, and financial fields (purchase price, scrap value, hourly
-loss, service life).
+**Equipment** (设备) — one physical machine. Carries a QR code, an **Equipment
+type**, a **Workshop**, financial fields (purchase price, scrap value, hourly
+loss, service life), a **Lifecycle phase**, and an **Operational status**.
+
+**Lifecycle phase** (生命周期阶段) — where an **Equipment** sits in its asset
+life: `commissioning` → `in_service` ↔ `mothballed` → `scrapped`. *Not*
+"operational status" or "running status".
+
+**Operational status** (运行状态) — real-time working state of an `in_service`
+**Equipment** (`running`, `fault`, `under_repair`, `under_maintenance`).
+Orthogonal to **Lifecycle phase**; a `mothballed` or `scrapped` machine cannot
+enter `under_repair` or receive **Inspection** tasks.
 
 **Equipment type** (设备类型) — a category of equipment. A type that still owns
 equipment cannot be deleted.
@@ -56,8 +65,21 @@ states in order.
 **Maintenance** (保养) — preventive work in two levels: Level 1 by operators,
 Level 2 by maintenance workers. Derived from a plan, executed as a task.
 
-**Spare part** (备件) — stock consumed by repair orders, tracked per factory
-inventory with a safety-stock threshold.
+**Spare part** (备件) — stock consumed by **Repair order** and **Maintenance**
+tasks, tracked per **Factory** inventory with a safety-stock threshold.
+
+**Spare part requisition** (备件申购单) — a replenishment request triggered
+manually or by low-stock alert (`draft` → `pending_approval` → `ordered` →
+`received`) that writes inventory transactions on receipt. *Not* "purchase
+order" or "ERP procurement".
+
+**SLA escalation** (超时升级) — automatic notification escalation to an
+**Engineer** and then a **Supervisor** when a **Repair order** breaches its
+priority-based response or resolution time limit.
+
+**Notification** (站内通知) — a persisted in-app alert with unread state and
+deep link, emitted alongside Lark/Webhook dispatches for assignments, **SLA
+escalation**, low stock, and **Agent proposal** confirmations.
 
 **Knowledge article** (知识库) — a curated fault→cause→solution record. An
 audited repair can be converted into one.
@@ -75,7 +97,12 @@ the policy service enforces on it.
 a manual chunk, a knowledge article). Agent output without evidence is invalid.
 
 **Manual chunk** — a slice of an uploaded PDF manual, retrieved in the same
-hybrid ranking as knowledge articles, weighted lower (0.8 vs 1.0).
+hybrid ranking as **Knowledge article**, weighted lower (0.8 vs 1.0).
+
+**Agent proposal** (Agent 提案) — a persisted, human-in-the-loop action draft
+created when a write-capable **Tool** proposes a state change; executed against
+domain services only after an authorized user confirms within their **Scope**.
+*Not* "auto-execution" or "unconfirmed write".
 
 ## Roles
 

@@ -303,7 +303,7 @@ func (r *EquipmentRepository) Delete(id uint) error {
 	return r.db.Delete(&model.Equipment{}, id).Error
 }
 
-func (r *EquipmentRepository) GetStatistics() (map[string]int64, error) {
+func (r *EquipmentRepository) GetStatistics(scope FactoryScope) (map[string]int64, error) {
 	stats := make(map[string]int64)
 
 	type result struct {
@@ -312,9 +312,19 @@ func (r *EquipmentRepository) GetStatistics() (map[string]int64, error) {
 	}
 	var results []result
 
-	if err := r.db.Model(&model.Equipment{}).
-		Select("status, COUNT(*) as count").
-		Group("status").
+	query := r.db.Model(&model.Equipment{})
+	if !scope.IsUnrestricted() {
+		if len(scope) == 0 {
+			stats["total"] = 0
+			return stats, nil
+		}
+		query = query.Joins("JOIN workshops ON equipment.workshop_id = workshops.id").
+			Where("workshops.factory_id IN ?", []uint(scope))
+	}
+
+	if err := query.
+		Select("equipment.status, COUNT(*) as count").
+		Group("equipment.status").
 		Scan(&results).Error; err != nil {
 		return nil, err
 	}

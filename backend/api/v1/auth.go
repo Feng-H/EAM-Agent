@@ -208,23 +208,40 @@ func ApproveApplication(c *gin.Context) {
 	c.JSON(200, gin.H{"message": "审核完成"})
 }
 
-// GetUsers (Memory proxy in main.go)
+// GetUsers lists users within the caller's factory scope.
 func GetUsers(c *gin.Context) {
+	u, ok := currentUser(c)
+	if !ok {
+		return
+	}
+	scope := authz.Resolve(u)
+	query := db.Model(&model.User{})
+	if !scope.Unrestricted {
+		if len(scope.FactoryIDs) == 0 {
+			c.JSON(200, []dto.UserListResponse{})
+			return
+		}
+		query = query.Where(
+			"factory_id IN ? OR id IN (SELECT user_id FROM user_factories WHERE factory_id IN ?)",
+			scope.FactoryIDs, scope.FactoryIDs,
+		)
+	}
+
 	var users []model.User
-	db.Find(&users)
+	query.Find(&users)
 
 	res := make([]dto.UserListResponse, len(users))
-	for i, u := range users {
+	for i, usr := range users {
 		res[i] = dto.UserListResponse{
-			ID: u.ID, Username: u.Username, Name: u.Name, Role: string(u.Role),
-			Phone: u.Phone, IsActive: u.IsActive, ApprovalStatus: string(u.ApprovalStatus),
-			FactoryID: u.FactoryID, CreatedAt: u.CreatedAt.Format("2006-01-02 15:04:05"),
+			ID: usr.ID, Username: usr.Username, Name: usr.Name, Role: string(usr.Role),
+			Phone: usr.Phone, IsActive: usr.IsActive, ApprovalStatus: string(usr.ApprovalStatus),
+			FactoryID: usr.FactoryID, CreatedAt: usr.CreatedAt.Format("2006-01-02 15:04:05"),
 		}
 	}
 	c.JSON(200, res)
 }
 
-// CreateUser (Memory proxy in main.go)
+// CreateUser creates a new user account.
 func CreateUser(c *gin.Context) {
 	var req dto.CreateUserRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -242,10 +259,13 @@ func CreateUser(c *gin.Context) {
 		IsActive: true, ApprovalStatus: model.ApprovalStatusApproved, MustChangePassword: true, FirstLogin: true,
 	}
 	db.Create(&u)
+	if u.FactoryID != nil && *u.FactoryID > 0 {
+		_ = repository.NewUserFactoryRepository().ReplaceForUser(u.ID, []uint{*u.FactoryID})
+	}
 	c.JSON(201, gin.H{"message": "用户创建成功"})
 }
 
-// UpdateUser (Memory proxy in main.go)
+// UpdateUser updates an existing user's profile and primary factory.
 func UpdateUser(c *gin.Context) {
 	targetID := c.Param("id")
 	var req dto.UpdateUserRequest
@@ -258,7 +278,13 @@ func UpdateUser(c *gin.Context) {
 	if req.Name != "" { u.Name = req.Name }
 	if req.Role != "" { u.Role = model.UserRole(req.Role) }
 	u.FactoryID = req.FactoryID
+	u.BaseID = req.BaseID
 	db.Save(&u)
+	if req.FactoryID != nil && *req.FactoryID > 0 {
+		_ = repository.NewUserFactoryRepository().ReplaceForUser(u.ID, []uint{*req.FactoryID})
+	} else {
+		_ = repository.NewUserFactoryRepository().ReplaceForUser(u.ID, nil)
+	}
 	c.JSON(200, gin.H{"message": "用户更新成功"})
 }
 

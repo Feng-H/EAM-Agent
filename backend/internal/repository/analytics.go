@@ -369,9 +369,10 @@ func (r *AnalyticsRepository) GetEquipmentPerformanceRanking(limit int, scope Fa
 }
 
 // GetFailureAnalysis returns failure analysis by equipment type
-func (r *AnalyticsRepository) GetFailureAnalysis(limit int) ([]map[string]interface{}, error) {
+func (r *AnalyticsRepository) GetFailureAnalysis(limit int, scope FactoryScope) ([]map[string]interface{}, error) {
 	var results []map[string]interface{}
 
+	clause, args := scope.Clause("w.factory_id")
 	query := `
 		SELECT
 			et.id as equipment_type_id,
@@ -382,23 +383,27 @@ func (r *AnalyticsRepository) GetFailureAnalysis(limit int) ([]map[string]interf
 			), 0) as total_downtime
 		FROM equipment_types et
 		LEFT JOIN equipment e ON e.type_id = et.id
+		LEFT JOIN workshops w ON w.id = e.workshop_id
 		LEFT JOIN repair_orders ro ON ro.equipment_id = e.id
 			AND ro.status = 'closed'
 			AND ro.created_at > NOW() - INTERVAL '6 months'
+		WHERE 1=1` + clause + `
 		GROUP BY et.id, et.name
 		HAVING COUNT(ro.id) > 0
 		ORDER BY failure_count DESC
 		LIMIT ?
 	`
 
-	err := r.db.Raw(query, limit).Scan(&results).Error
+	args = append(args, limit)
+	err := r.db.Raw(query, args...).Scan(&results).Error
 	return results, err
 }
 
 // GetTopFailureEquipment returns equipment with most failures
-func (r *AnalyticsRepository) GetTopFailureEquipment(limit int) ([]map[string]interface{}, error) {
+func (r *AnalyticsRepository) GetTopFailureEquipment(limit int, scope FactoryScope) ([]map[string]interface{}, error) {
 	var results []map[string]interface{}
 
+	clause, args := scope.Clause("w.factory_id")
 	query := `
 		SELECT
 			e.id as equipment_id,
@@ -412,15 +417,18 @@ func (r *AnalyticsRepository) GetTopFailureEquipment(limit int) ([]map[string]in
 				GREATEST(EXTRACT(EPOCH FROM (COALESCE(ro.completed_at, NOW()) - ro.created_at))/3600, 0)
 			), 0) as mttr
 		FROM equipment e
+		INNER JOIN workshops w ON w.id = e.workshop_id
 		INNER JOIN repair_orders ro ON ro.equipment_id = e.id
 			AND ro.status = 'closed'
 			AND ro.created_at > NOW() - INTERVAL '6 months'
+		WHERE 1=1` + clause + `
 		GROUP BY e.id, e.code, e.name
 		ORDER BY failure_count DESC
 		LIMIT ?
 	`
 
-	err := r.db.Raw(query, limit).Scan(&results).Error
+	args = append(args, limit)
+	err := r.db.Raw(query, args...).Scan(&results).Error
 	return results, err
 }
 

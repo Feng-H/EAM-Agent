@@ -158,6 +158,9 @@ func (s *MaintenanceTaskService) GenerateTasks(userID uint, req *MaintenanceGene
 			errors = append(errors, fmt.Sprintf("Equipment %d: not found", equipID))
 			continue
 		}
+		if equipment.LifecyclePhase == "mothballed" || equipment.LifecyclePhase == "scrapped" {
+			continue
+		}
 
 		// Check if equipment type matches plan
 		if equipment.TypeID != plan.EquipmentTypeID {

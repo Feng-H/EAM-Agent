@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"log"
 	"net/http"
@@ -12,17 +13,17 @@ import (
 
 	"github.com/ems/backend/api/v1"
 	agentController "github.com/ems/backend/internal/agent/controller"
+	agentService "github.com/ems/backend/internal/agent/service"
 	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/model"
 	"github.com/ems/backend/internal/repository"
+	"github.com/ems/backend/internal/service"
 	"github.com/ems/backend/pkg/config"
 
 	"github.com/ems/backend/pkg/database"
 	"github.com/ems/backend/pkg/redis"
 	"github.com/gin-gonic/gin"
 	"github.com/joho/godotenv"
-	swaggerFiles "github.com/swaggo/files"
-	ginSwagger "github.com/swaggo/gin-swagger"
 )
 
 // @title EMS Equipment Management System API
@@ -228,6 +229,10 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				equipment.GET("", v1.ListEquipment)
 				equipment.GET("/statistics", v1.GetEquipmentStatistics)
 				equipment.GET("/types", v1.ListEquipmentTypes)
+				equipment.GET("/lifecycle-orders", v1.ListLifecycleOrders)
+				equipment.POST("/lifecycle-orders", v1.CreateLifecycleOrder)
+				equipment.POST("/lifecycle-orders/:id/approve", v1.ApproveLifecycleOrder)
+				equipment.POST("/lifecycle-orders/:id/reject", v1.RejectLifecycleOrder)
 				equipment.GET("/:id", v1.GetEquipment)
 				equipment.GET("/:id/qrcode", v1.GetEquipmentQRCode)
 				equipment.GET("/qr/:code", v1.GetEquipmentByQRCode)
@@ -279,6 +284,8 @@ func setupDatabaseRoutes(router *gin.Engine) {
 			{
 				repair.GET("/orders", v1.ListRepairOrders)
 				repair.POST("/orders", v1.CreateRepairOrder)
+				repair.POST("/orders/auto-assign", v1.AutoAssignRepairOrders)
+				repair.POST("/orders/check-sla", v1.CheckRepairSLA)
 				repair.GET("/orders/:id", v1.GetRepairOrder)
 				repair.POST("/orders/:id/assign", v1.AssignRepairOrder)
 				repair.POST("/orders/:id/start", v1.StartRepair)
@@ -333,6 +340,16 @@ func setupDatabaseRoutes(router *gin.Engine) {
 
 				// Statistics
 				spareparts.GET("/statistics", v1.GetSparePartStatistics)
+
+				// Requisitions & cross-factory transfers
+				spareparts.GET("/requisitions", v1.ListRequisitions)
+				spareparts.POST("/requisitions", v1.CreateRequisition)
+				spareparts.POST("/requisitions/:id/approve", v1.ApproveRequisition)
+				spareparts.POST("/requisitions/:id/reject", v1.RejectRequisition)
+				spareparts.POST("/requisitions/:id/receive", v1.ReceiveRequisition)
+				spareparts.GET("/transfers", v1.ListTransfers)
+				spareparts.POST("/transfers", v1.CreateTransfer)
+				spareparts.POST("/transfers/:id/receive", v1.ReceiveTransfer)
 			}
 
 			// Analytics routes
@@ -361,9 +378,19 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				knowledge.DELETE("/:id", v1.DeleteKnowledgeArticle)
 			}
 
+			// Notifications routes
+			notifications := protected.Group("/notifications")
+			{
+				notifications.GET("", v1.ListNotifications)
+				notifications.GET("/unread-count", v1.GetUnreadNotificationCount)
+				notifications.PUT("/:id/read", v1.MarkNotificationRead)
+				notifications.PUT("/read-all", v1.MarkAllNotificationsRead)
+			}
+
 			// Agent routes
 			agent := protected.Group("/agent")
 			agentCtrl := agentController.NewAgentController()
+			wireProposalExecutor()
 			{
 				agent.POST("/maintenance/recommend", agentCtrl.RecommendMaintenance)
 				agent.POST("/audit/repair", agentCtrl.AuditRepair)
@@ -389,6 +416,12 @@ func setupDatabaseRoutes(router *gin.Engine) {
 				agent.GET("/tools", agentCtrl.ListTools)
 				agent.POST("/tools/call", agentCtrl.CallTool)
 
+				// Human-in-the-loop Proposals
+				agent.GET("/proposals", agentCtrl.ListProposals)
+				agent.POST("/proposals", agentCtrl.CreateProposal)
+				agent.POST("/proposals/:id/confirm", agentCtrl.ConfirmProposal)
+				agent.POST("/proposals/:id/reject", agentCtrl.RejectProposal)
+
 				// Native MCP SSE Endpoints
 				agent.GET("/mcp/sse", agentCtrl.MCPSSEHandler)
 				agent.POST("/mcp/message", agentCtrl.MCPMessageHandler)
@@ -401,9 +434,6 @@ func setupDatabaseRoutes(router *gin.Engine) {
 			}
 		}
 	}
-
-	// Swagger documentation
-	router.GET("/swagger/*any", ginSwagger.WrapHandler(swaggerFiles.Handler))
 
 	// Health check (support GET and HEAD for Docker healthchecks)
 	healthHandler := func(c *gin.Context) {
@@ -434,10 +464,28 @@ func startServer(router *gin.Engine) {
 		}
 	}()
 
+	slaStop := make(chan struct{})
+	go func() {
+		ticker := time.NewTicker(5 * time.Minute)
+		defer ticker.Stop()
+		repairSvc := service.NewRepairOrderService()
+		for {
+			select {
+			case <-ticker.C:
+				if _, err := repairSvc.CheckSLABreaches(); err != nil {
+					log.Printf("[SLA] check failed: %v", err)
+				}
+			case <-slaStop:
+				return
+			}
+		}
+	}()
+
 	// Graceful shutdown
 	quit := make(chan os.Signal, 1)
 	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
 	<-quit
+	close(slaStop)
 
 	log.Println("Shutting down server...")
 
@@ -449,4 +497,45 @@ func startServer(router *gin.Engine) {
 	}
 
 	log.Println("Server exited")
+}
+
+func wireProposalExecutor() {
+	repairSvc := service.NewRepairOrderService()
+	agentService.SetProposalExecutor(func(actionType, payloadJSON string, confirmer model.User) (string, error) {
+		switch actionType {
+		case "create_repair":
+			var p struct {
+				EquipmentID      uint   `json:"equipment_id"`
+				FaultDescription string `json:"fault_description"`
+				Priority         int    `json:"priority"`
+			}
+			if err := json.Unmarshal([]byte(payloadJSON), &p); err != nil {
+				return "", err
+			}
+			order, err := repairSvc.CreateOrder(&service.CreateOrderRequest{
+				EquipmentID:      p.EquipmentID,
+				FaultDescription: p.FaultDescription,
+				Priority:         p.Priority,
+				ReporterID:       confirmer.ID,
+			})
+			if err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("已创建维修工单 #%d", order.ID), nil
+		case "assign_repair":
+			var p struct {
+				OrderID  uint `json:"order_id"`
+				AssignTo uint `json:"assign_to"`
+			}
+			if err := json.Unmarshal([]byte(payloadJSON), &p); err != nil {
+				return "", err
+			}
+			if _, err := repairSvc.AssignOrder(p.OrderID, p.AssignTo, confirmer.ID); err != nil {
+				return "", err
+			}
+			return fmt.Sprintf("已指派维修工单 #%d 给维修工 #%d", p.OrderID, p.AssignTo), nil
+		default:
+			return "", fmt.Errorf("unsupported proposal action_type: %s", actionType)
+		}
+	})
 }

@@ -7,6 +7,7 @@ import (
 	"strings"
 
 	agentRepo "github.com/ems/backend/internal/agent/repository"
+	"github.com/ems/backend/internal/middleware"
 	"github.com/ems/backend/internal/service"
 	"github.com/ems/backend/pkg/database"
 	"github.com/gin-gonic/gin"
@@ -31,6 +32,10 @@ func InitManual() {
 // @Success 200 {object} gin.H
 // @Router /knowledge/manual/upload [post]
 func UploadManual(c *gin.Context) {
+	if role, _ := middleware.GetUserRole(c); role != "admin" && role != "engineer" && role != "supervisor" {
+		c.JSON(http.StatusForbidden, gin.H{"error": "Insufficient permissions"})
+		return
+	}
 	file, header, err := c.Request.FormFile("file")
 	if err != nil {
 		c.JSON(http.StatusBadRequest, gin.H{"error": "No file uploaded"})
