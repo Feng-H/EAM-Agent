@@ -83,6 +83,17 @@
         </div>
       </div>
 
+      <!-- Spare Parts -->
+      <van-cell-group v-if="equipmentFactoryId" inset class="remark-card">
+        <van-cell title="领用备件（可选）" />
+        <div style="padding: 0 12px 12px">
+          <SparePartSelector
+            v-model="selectedSpareParts"
+            :factory-id="equipmentFactoryId"
+          />
+        </div>
+      </van-cell-group>
+
       <!-- Complete Button -->
       <div class="action-bar">
         <van-button
@@ -165,6 +176,7 @@ import {
 import { equipmentApi } from '@/api/equipment'
 import type { MaintenanceItemRecord } from '@/api/maintenance'
 import { useAuthStore } from '@/stores/auth'
+import SparePartSelector from '@/components/sparepart/SparePartSelector.vue'
 
 const router = useRouter()
 const route = useRoute()
@@ -176,6 +188,8 @@ const records = ref<Record<number, MaintenanceItemRecord>>({})
 const remark = ref('')
 const actualHours = ref(0)
 const completing = ref(false)
+const equipmentFactoryId = ref(0)
+const selectedSpareParts = ref<Array<{ id: number; quantity: number }>>([])
 
 const showItemResultDialog = ref(false)
 const currentItem = ref<any>(null)
@@ -228,6 +242,15 @@ const loadTask = async () => {
   try {
     const res = await getMaintenanceTask(Number(taskId))
     task.value = res.data
+
+    if (task.value.equipment_id) {
+      try {
+        const eqRes = await equipmentApi.getById(task.value.equipment_id)
+        equipmentFactoryId.value = eqRes.data?.factory_id || 0
+      } catch {
+        equipmentFactoryId.value = 0
+      }
+    }
 
     // Auto-start if pending
     if (task.value.status === 'pending') {
@@ -299,11 +322,15 @@ const handleComplete = async () => {
   completing.value = true
   try {
     const recordsArray = Object.values(records.value)
+    const sparePartsPayload = selectedSpareParts.value
+      .filter(p => p.quantity > 0)
+      .map(p => ({ spare_part_id: p.id, quantity: p.quantity }))
     await completeMaintenance({
       task_id: task.value!.id,
       records: recordsArray,
       actual_hours: actualHours.value || undefined,
-      remark: remark.value || undefined
+      remark: remark.value || undefined,
+      spare_parts: sparePartsPayload.length > 0 ? sparePartsPayload : undefined
     })
 
     showToast('保养完成')

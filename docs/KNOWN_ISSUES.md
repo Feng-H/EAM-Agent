@@ -6,13 +6,11 @@
 |---|---|---|---|
 | 1 | `docs/AGENT_INTEGRATION.md` 中部分示例（工具清单、目录结构）是节选，完整清单以代码与 [API 参考](./API_REFERENCE.md#12-agent-工具mcp-ready) 为准 | 文档可能与代码不完全同步 | 见 `backend/internal/agent/service/agent.go` 的 `toolRegistry.Register` |
 | 2 | 种子账号和自助申请账号的 `must_change_password` 默认是 `true`（模型列默认值） | 公开演示需在种子后显式清标志（见 [部署手册 §11](./DEPLOYMENT.md#11-演示环境内部)）；生产环境应保留并要求改密 | `grep -n 'MustChangePassword' backend/internal/model/model.go` |
-| 3 | P2 新能力的前端界面与保养领用备件尚未全部上线（生命周期审批页、备件申购/跨厂调拨页、保养执行领用备件前后端） | 需通过 API 或后续 Stage 3 前端 PR 补齐 | 见 `frontend/src/api/` 与 [演进路线图](./ROADMAP.md) |
 
 ## 说明
 
 - 1 是文档精度问题，不影响运行。
 - 2 是刻意的安全默认，不是缺陷。
-- 3 将按先 P1 前端、再 P2 前端的节奏分批补齐。
 
 ## 已修复
 
@@ -26,5 +24,6 @@
 | P0 #2 (2026-11-30) | 后端注册了无 spec 的 `/swagger/*any` 死路由 | 已移除该死路由，统一以 [API 参考](./API_REFERENCE.md) 为唯一真源 |
 | P0 #5 (2026-11-30) | `/equipment/statistics` 未做工厂过滤 | 已接入 `authz.Resolve` 工厂作用域过滤 |
 | 旧 #1 (2026-12-03) | `RepairOrderService.AutoAssign` 未接入任何路由，且维修工列表为 `TODO` | 已实现在岗维修工负载分配并在 `CreateOrder`（受 `Factory.AutoAssignEnabled` 控制）及 `POST /api/v1/repair/orders/auto-assign` 接入 |
+| 旧 #3 (2026-12-03) | P2 新能力的前端界面与保养领用备件尚未全部上线 | Stage 3 已补齐设备生命周期审批与看板双状态标签、备件申购/跨厂调拨 UI 及保养执行领用备件前后端闭环 |
 
 > 历史评审报告（`agent_review_by_codex*.md`）已删除，原文仍可从 git 历史找回。图文操作指南见 https://feng-h.github.io/eam-agent/guide/ 。

@@ -134,14 +134,20 @@ type MaintenanceItemRecord struct {
 	PhotoURL  string `json:"photo_url"`
 }
 
+type MaintenanceSparePartItem struct {
+	SparePartID uint `json:"spare_part_id" binding:"required"`
+	Quantity    int  `json:"quantity" binding:"required,min=1"`
+}
+
 // CompleteMaintenanceRequest completes a maintenance task
 type CompleteMaintenanceRequest struct {
-	TaskID      uint                     `json:"task_id" binding:"required"`
-	Records     []MaintenanceItemRecord   `json:"records" binding:"required"`
-	Latitude    *float64                 `json:"latitude"`
-	Longitude   *float64                 `json:"longitude"`
-	ActualHours float64                  `json:"actual_hours"`
-	Remark       string                   `json:"remark"`
+	TaskID      uint                       `json:"task_id" binding:"required"`
+	Records     []MaintenanceItemRecord    `json:"records" binding:"required"`
+	SpareParts  []MaintenanceSparePartItem `json:"spare_parts"`
+	Latitude    *float64                   `json:"latitude"`
+	Longitude   *float64                   `json:"longitude"`
+	ActualHours float64                    `json:"actual_hours"`
+	Remark      string                     `json:"remark"`
 }
 
 // CompleteMaintenanceResponse represents the result of completing maintenance

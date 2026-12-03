@@ -355,10 +355,19 @@ func CompleteMaintenance(c *gin.Context) {
 		}
 	}
 
+	spareParts := make([]service.MaintenanceSparePartConsumption, len(req.SpareParts))
+	for i, sp := range req.SpareParts {
+		spareParts[i] = service.MaintenanceSparePartConsumption{
+			SparePartID: sp.SparePartID,
+			Quantity:    sp.Quantity,
+		}
+	}
+
 	completeReq := &service.CompleteMaintenanceRequest{
 		TaskID:      req.TaskID,
 		UserID:      userID,
 		Records:     records,
+		SpareParts:  spareParts,
 		Latitude:    req.Latitude,
 		Longitude:   req.Longitude,
 		ActualHours: req.ActualHours,
@@ -367,10 +376,9 @@ func CompleteMaintenance(c *gin.Context) {
 
 	result, err := maintenanceTaskService.CompleteMaintenance(completeReq)
 	if err != nil {
-		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
+		c.JSON(http.StatusBadRequest, gin.H{"error": err.Error()})
 		return
 	}
-	// TODO: If there are NG items, trigger inspection or repair
 
 	c.JSON(http.StatusOK, dto.CompleteMaintenanceResponse{
 		TaskID:      result.TaskID,

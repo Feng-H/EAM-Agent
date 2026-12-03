@@ -52,6 +52,7 @@ export interface Equipment {
   spec?: string
   purchase_date?: string
   status: 'running' | 'stopped' | 'maintenance' | 'scrapped'
+  lifecycle_phase?: 'commissioning' | 'in_service' | 'mothballed' | 'scrapped'
   dedicated_maintenance_id?: number
   dedicated_maintenance_name?: string
   position_x?: number
@@ -130,6 +131,7 @@ export const equipmentApi = {
     factory_id?: number
     workshop_id?: number
     status?: string
+    lifecycle_phase?: string
   }) => request.get<EquipmentListResponse>('/equipment', { params }),
 
   getById: (id: number) => request.get<Equipment>(`/equipment/${id}`),
@@ -146,6 +148,7 @@ export const equipmentApi = {
     spec?: string
     purchase_date?: string
     status?: string
+    lifecycle_phase?: string
     dedicated_maintenance_id?: number
     position_x?: number
     position_y?: number
@@ -161,6 +164,7 @@ export const equipmentApi = {
       spec?: string
       purchase_date?: string
       status?: string
+      lifecycle_phase?: string
       dedicated_maintenance_id?: number
       position_x?: number
       position_y?: number
@@ -175,4 +179,54 @@ export const equipmentApi = {
 
   getStatistics: () => request.get<EquipmentStatistics>('/equipment/statistics'),
   getTypes: equipmentTypeApi.getTypes,
+}
+
+export interface LifecycleOrder {
+  id: number
+  equipment_id: number
+  equipment?: Equipment
+  factory_id: number
+  order_type: 'acceptance' | 'transfer' | 'mothball' | 'unseal' | 'scrap'
+  from_workshop_id?: number
+  to_workshop_id?: number
+  reason: string
+  status: 'pending' | 'approved' | 'rejected'
+  requested_by: number
+  approved_by?: number
+  approved_at?: string
+  created_at: string
+}
+
+export const lifecycleApi = {
+  listOrders: (status?: string) =>
+    request.get<{ items: LifecycleOrder[] }>('/equipment/lifecycle-orders', {
+      params: status ? { status } : {},
+    }),
+  createOrder: (data: {
+    equipment_id: number
+    order_type: string
+    to_workshop_id?: number
+    reason?: string
+  }) => request.post<LifecycleOrder>('/equipment/lifecycle-orders', data),
+  approveOrder: (id: number) =>
+    request.post<LifecycleOrder>(`/equipment/lifecycle-orders/${id}/approve`),
+  rejectOrder: (id: number) =>
+    request.post<LifecycleOrder>(`/equipment/lifecycle-orders/${id}/reject`),
+}
+
+export function lifecyclePhaseText(phase?: string): string {
+  const map: Record<string, string> = {
+    commissioning: '调试待验收',
+    in_service: '在役运行',
+    mothballed: '已封存',
+    scrapped: '已报废',
+  }
+  return map[phase || 'in_service'] || phase || '在役运行'
+}
+
+export function lifecyclePhaseTag(phase?: string): 'primary' | 'success' | 'info' | 'danger' {
+  if (phase === 'commissioning') return 'primary'
+  if (phase === 'mothballed') return 'info'
+  if (phase === 'scrapped') return 'danger'
+  return 'success'
 }

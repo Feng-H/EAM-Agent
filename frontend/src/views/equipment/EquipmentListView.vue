@@ -5,137 +5,210 @@
         <div class="card-header">
           <div class="title-wrapper">
             <el-icon class="title-icon"><Monitor /></el-icon>
-            <span class="title-text">设备台账</span>
+            <span class="title-text">设备台账与生命周期</span>
           </div>
-          <el-button type="primary" @click="showCreateDialog = true" v-if="canEdit">
+          <el-button type="primary" @click="resetForm(); showCreateDialog = true" v-if="canEdit">
             <el-icon><Plus /></el-icon>
             新增设备
           </el-button>
         </div>
       </template>
 
-      <!-- Search Form -->
-      <div class="search-wrapper">
-        <el-form :model="queryParams" label-width="80px">
-          <el-row :gutter="20">
-            <el-col :span="6">
-              <el-form-item label="设备编号">
-                <el-input v-model="queryParams.code" placeholder="输入编号搜索" clearable @keyup.enter="handleSearch" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="6">
-              <el-form-item label="设备名称">
-                <el-input v-model="queryParams.name" placeholder="输入名称搜索" clearable @keyup.enter="handleSearch" />
-              </el-form-item>
-            </el-col>
-            <el-col :span="6">
-              <el-form-item label="设备类型">
-                <el-select v-model="queryParams.type_id" placeholder="全部类型" clearable class="full-width">
-                  <el-option
-                    v-for="type in equipmentTypes"
-                    :key="type.id"
-                    :label="type.name"
-                    :value="type.id"
-                  />
-                </el-select>
-              </el-form-item>
-            </el-col>
-            <el-col :span="6">
-              <el-form-item label="设备状态">
-                <el-select v-model="queryParams.status" placeholder="全部状态" clearable class="full-width">
-                  <el-option label="运行中" value="running" />
-                  <el-option label="已停机" value="stopped" />
-                  <el-option label="维修中" value="maintenance" />
-                  <el-option label="已报废" value="scrapped" />
-                </el-select>
-              </el-form-item>
-            </el-col>
-          </el-row>
-          <div class="search-buttons">
-            <el-button type="primary" @click="handleSearch">
-              <el-icon><Search /></el-icon>
-              查询
-            </el-button>
-            <el-button @click="handleReset">
-              <el-icon><Refresh /></el-icon>
-              重置
-            </el-button>
-          </div>
-        </el-form>
-      </div>
-
-      <!-- Equipment Table -->
-      <el-table
-        v-loading="loading"
-        :data="tableData"
-        border
-        stripe
-        class="custom-table"
-      >
-        <el-table-column type="index" label="序号" width="75" align="center" />
-        <el-table-column prop="code" label="设备编号" width="140" show-overflow-tooltip />
-        <el-table-column prop="name" label="设备名称" min-width="180" show-overflow-tooltip>
-          <template #default="{ row }">
-            <span class="equipment-name-link" @click="handleView(row)">{{ row.name }}</span>
-          </template>
-        </el-table-column>
-        <el-table-column prop="type_name" label="设备类型" width="120" />
-        <el-table-column prop="factory_name" label="工厂" width="120" show-overflow-tooltip />
-        <el-table-column prop="workshop_name" label="车间" width="120" show-overflow-tooltip />
-        <el-table-column label="状态" width="100" align="center">
-          <template #default="{ row }">
-            <el-tag :type="getStatusType(row.status)" effect="light" round>{{ getStatusText(row.status) }}</el-tag>
-          </template>
-        </el-table-column>
-        <el-table-column label="操作" width="180" align="center" fixed="right">
-          <template #default="{ row }">
-            <div class="operation-buttons">
-              <el-button size="small" type="primary" link @click="handleView(row)">
-                <el-icon><View /></el-icon>查看
-              </el-button>
-              <el-button size="small" type="primary" link @click="handleEdit(row)" v-if="canEdit">
-                <el-icon><Edit /></el-icon>编辑
-              </el-button>
-              <el-dropdown trigger="click" class="operation-dropdown">
-                <el-button size="small" type="info" link>
-                  <el-icon><More /></el-icon>更多
+      <el-tabs v-model="activeTab" @tab-change="onTabChange">
+        <el-tab-pane label="设备台账" name="list">
+          <!-- Search Form -->
+          <div class="search-wrapper">
+            <el-form :model="queryParams" label-width="80px">
+              <el-row :gutter="20">
+                <el-col :span="6">
+                  <el-form-item label="设备编号">
+                    <el-input v-model="queryParams.code" placeholder="输入编号搜索" clearable @keyup.enter="handleSearch" />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="6">
+                  <el-form-item label="设备名称">
+                    <el-input v-model="queryParams.name" placeholder="输入名称搜索" clearable @keyup.enter="handleSearch" />
+                  </el-form-item>
+                </el-col>
+                <el-col :span="4">
+                  <el-form-item label="设备类型">
+                    <el-select v-model="queryParams.type_id" placeholder="全部类型" clearable class="full-width">
+                      <el-option
+                        v-for="type in equipmentTypes"
+                        :key="type.id"
+                        :label="type.name"
+                        :value="type.id"
+                      />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="4">
+                  <el-form-item label="运行状态">
+                    <el-select v-model="queryParams.status" placeholder="全部状态" clearable class="full-width">
+                      <el-option label="运行中" value="running" />
+                      <el-option label="已停机" value="stopped" />
+                      <el-option label="维修中" value="maintenance" />
+                      <el-option label="已报废" value="scrapped" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+                <el-col :span="4">
+                  <el-form-item label="生命周期">
+                    <el-select v-model="queryParams.lifecycle_phase" placeholder="全部阶段" clearable class="full-width">
+                      <el-option label="调试待验收" value="commissioning" />
+                      <el-option label="在役运行" value="in_service" />
+                      <el-option label="已封存" value="mothballed" />
+                      <el-option label="已报废" value="scrapped" />
+                    </el-select>
+                  </el-form-item>
+                </el-col>
+              </el-row>
+              <div class="search-buttons">
+                <el-button type="primary" @click="handleSearch">
+                  <el-icon><Search /></el-icon>
+                  查询
                 </el-button>
-                <template #dropdown>
-                  <el-dropdown-menu>
-                    <el-dropdown-item @click="handleQRCode(row)">
-                      <el-icon><Grid /></el-icon>二维码
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canEdit && row.status !== 'running'" @click="handleStatusAction(row, 'enable')">
-                      启用设备
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canEdit && row.status === 'running'" @click="handleStatusAction(row, 'seal')">
-                      封存设备
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canEdit && row.status !== 'scrapped'" @click="handleStatusAction(row, 'scrap')" divided>
-                      报废设备
-                    </el-dropdown-item>
-                    <el-dropdown-item v-if="canDelete" @click="handleDelete(row)" divided style="color: var(--el-color-danger)">
-                      <el-icon><Delete /></el-icon>删除设备
-                    </el-dropdown-item>
-                  </el-dropdown-menu>
-                </template>
-              </el-dropdown>
-            </div>
-          </template>
-        </el-table-column>
-      </el-table>
+                <el-button @click="handleReset">
+                  <el-icon><Refresh /></el-icon>
+                  重置
+                </el-button>
+              </div>
+            </el-form>
+          </div>
 
-      <!-- Pagination -->
-      <el-pagination
-        v-model:current-page="queryParams.page"
-        v-model:page-size="queryParams.page_size"
-        :total="total"
-        :page-sizes="[20, 50, 100]"
-        layout="total, sizes, prev, pager, next, jumper"
-        style="margin-top: 16px; justify-content: flex-end"
-        @size-change="loadData"
-        @current-change="loadData"
-      />
+          <!-- Equipment Table -->
+          <el-table
+            v-loading="loading"
+            :data="tableData"
+            border
+            stripe
+            class="custom-table"
+          >
+            <el-table-column type="index" label="序号" width="75" align="center" />
+            <el-table-column prop="code" label="设备编号" width="140" show-overflow-tooltip />
+            <el-table-column prop="name" label="设备名称" min-width="180" show-overflow-tooltip>
+              <template #default="{ row }">
+                <span class="equipment-name-link" @click="handleView(row)">{{ row.name }}</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="type_name" label="设备类型" width="120" />
+            <el-table-column prop="factory_name" label="工厂" width="120" show-overflow-tooltip />
+            <el-table-column prop="workshop_name" label="车间" width="120" show-overflow-tooltip />
+            <el-table-column label="运行状态" width="95" align="center">
+              <template #default="{ row }">
+                <el-tag :type="getStatusType(row.status)" effect="light" round>{{ getStatusText(row.status) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="生命周期" width="105" align="center">
+              <template #default="{ row }">
+                <el-tag :type="lifecyclePhaseTag(row.lifecycle_phase)" size="small">
+                  {{ lifecyclePhaseText(row.lifecycle_phase) }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="180" align="center" fixed="right">
+              <template #default="{ row }">
+                <div class="operation-buttons">
+                  <el-button size="small" type="primary" link @click="handleView(row)">
+                    <el-icon><View /></el-icon>查看
+                  </el-button>
+                  <el-button size="small" type="primary" link @click="handleEdit(row)" v-if="canEdit">
+                    <el-icon><Edit /></el-icon>编辑
+                  </el-button>
+                  <el-dropdown trigger="click" class="operation-dropdown">
+                    <el-button size="small" type="info" link>
+                      <el-icon><More /></el-icon>更多
+                    </el-button>
+                    <template #dropdown>
+                      <el-dropdown-menu>
+                        <el-dropdown-item @click="handleQRCode(row)">
+                          <el-icon><Grid /></el-icon>二维码
+                        </el-dropdown-item>
+                        <el-dropdown-item v-if="canEdit && row.lifecycle_phase !== 'scrapped'" @click="openLifecycleDialog(row)">
+                          生命周期申请
+                        </el-dropdown-item>
+                        <el-dropdown-item v-if="canEdit && row.status !== 'running' && row.lifecycle_phase !== 'scrapped'" @click="handleStatusAction(row, 'enable')">
+                          启用设备
+                        </el-dropdown-item>
+                        <el-dropdown-item v-if="canEdit && row.status === 'running'" @click="handleStatusAction(row, 'seal')">
+                          封存设备
+                        </el-dropdown-item>
+                        <el-dropdown-item v-if="canEdit && row.status !== 'scrapped'" @click="handleStatusAction(row, 'scrap')" divided>
+                          报废设备
+                        </el-dropdown-item>
+                        <el-dropdown-item v-if="canDelete" @click="handleDelete(row)" divided style="color: var(--el-color-danger)">
+                          <el-icon><Delete /></el-icon>删除设备
+                        </el-dropdown-item>
+                      </el-dropdown-menu>
+                    </template>
+                  </el-dropdown>
+                </div>
+              </template>
+            </el-table-column>
+          </el-table>
+
+          <!-- Pagination -->
+          <el-pagination
+            v-model:current-page="queryParams.page"
+            v-model:page-size="queryParams.page_size"
+            :total="total"
+            :page-sizes="[20, 50, 100]"
+            layout="total, sizes, prev, pager, next, jumper"
+            style="margin-top: 16px; justify-content: flex-end"
+            @size-change="loadData"
+            @current-change="loadData"
+          />
+        </el-tab-pane>
+
+        <el-tab-pane :label="pendingLifecycleCount > 0 ? `生命周期审批 (${pendingLifecycleCount})` : '生命周期审批'" name="lifecycle">
+          <div style="display: flex; justify-content: space-between; align-items: center; margin-bottom: 14px;">
+            <el-select v-model="lifecycleStatusFilter" placeholder="全部状态" clearable style="width: 150px" @change="loadLifecycleOrders">
+              <el-option label="待审批" value="pending" />
+              <el-option label="已通过" value="approved" />
+              <el-option label="已驳回" value="rejected" />
+            </el-select>
+            <el-button @click="loadLifecycleOrders" :loading="lifecycleLoading">刷新</el-button>
+          </div>
+          <el-table :data="lifecycleOrders" v-loading="lifecycleLoading" border stripe>
+            <el-table-column prop="id" label="单号" width="75" />
+            <el-table-column label="设备" min-width="180">
+              <template #default="{ row }">
+                {{ row.equipment ? `${row.equipment.code} - ${row.equipment.name}` : `#${row.equipment_id}` }}
+              </template>
+            </el-table-column>
+            <el-table-column label="单据类型" width="110">
+              <template #default="{ row }">
+                <el-tag size="small">{{ orderTypeText(row.order_type) }}</el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="车间变动" min-width="160">
+              <template #default="{ row }">
+                <span v-if="row.order_type === 'transfer'">
+                  {{ workshopName(row.from_workshop_id) }} → {{ workshopName(row.to_workshop_id) }}
+                </span>
+                <span v-else>-</span>
+              </template>
+            </el-table-column>
+            <el-table-column prop="reason" label="申请原因" min-width="180" show-overflow-tooltip />
+            <el-table-column label="状态" width="95">
+              <template #default="{ row }">
+                <el-tag size="small" :type="row.status === 'approved' ? 'success' : row.status === 'rejected' ? 'danger' : 'warning'">
+                  {{ row.status === 'approved' ? '已通过' : row.status === 'rejected' ? '已驳回' : '待审批' }}
+                </el-tag>
+              </template>
+            </el-table-column>
+            <el-table-column label="操作" width="150" fixed="right">
+              <template #default="{ row }">
+                <template v-if="canApproveLifecycle && row.status === 'pending'">
+                  <el-button type="success" link size="small" @click="handleApproveLifecycle(row.id)">通过</el-button>
+                  <el-button type="danger" link size="small" @click="handleRejectLifecycle(row.id)">驳回</el-button>
+                </template>
+                <span v-else class="text-muted">-</span>
+              </template>
+            </el-table-column>
+          </el-table>
+        </el-tab-pane>
+      </el-tabs>
     </el-card>
 
     <!-- Create/Edit Dialog -->
@@ -188,11 +261,19 @@
             style="width: 100%"
           />
         </el-form-item>
-        <el-form-item label="状态">
+        <el-form-item label="运行状态">
           <el-select v-model="form.status" placeholder="请选择状态" style="width: 100%">
             <el-option label="运行中" value="running" />
             <el-option label="已停机" value="stopped" />
             <el-option label="维修中" value="maintenance" />
+            <el-option label="已报废" value="scrapped" />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="生命周期">
+          <el-select v-model="form.lifecycle_phase" placeholder="请选择生命周期阶段" style="width: 100%">
+            <el-option label="调试待验收" value="commissioning" />
+            <el-option label="在役运行" value="in_service" />
+            <el-option label="已封存" value="mothballed" />
             <el-option label="已报废" value="scrapped" />
           </el-select>
         </el-form-item>
@@ -220,6 +301,42 @@
         <el-button type="primary" :disabled="!currentQRCode" @click="handleDownloadQR">下载二维码</el-button>
       </template>
     </el-dialog>
+
+    <!-- Lifecycle Order Dialog -->
+    <el-dialog v-model="showLifecycleDialog" title="发起生命周期变更申请" width="480px">
+      <el-form :model="lifecycleForm" label-width="100px">
+        <el-form-item label="目标设备">
+          <span>{{ lifecycleTarget?.code }} - {{ lifecycleTarget?.name }}</span>
+        </el-form-item>
+        <el-form-item label="申请类型">
+          <el-select v-model="lifecycleForm.order_type" style="width: 100%">
+            <el-option v-if="lifecycleTarget?.lifecycle_phase === 'commissioning'" label="验收投产 (转在役)" value="acceptance" />
+            <el-option label="跨车间/跨厂调拨" value="transfer" />
+            <el-option v-if="lifecycleTarget?.lifecycle_phase !== 'mothballed'" label="申请封存" value="mothball" />
+            <el-option v-if="lifecycleTarget?.lifecycle_phase === 'mothballed'" label="申请启封" value="unseal" />
+            <el-option label="申请报废" value="scrap" />
+          </el-select>
+        </el-form-item>
+        <el-form-item v-if="lifecycleForm.order_type === 'transfer'" label="目标车间">
+          <el-select v-model="lifecycleForm.to_workshop_id" placeholder="请选择目标车间" filterable style="width: 100%">
+            <el-option
+              v-for="ws in allWorkshops"
+              :key="ws.id"
+              :label="`${ws.factory_name || ''} / ${ws.name}`"
+              :value="ws.id"
+              :disabled="ws.id === lifecycleTarget?.workshop_id"
+            />
+          </el-select>
+        </el-form-item>
+        <el-form-item label="申请原因">
+          <el-input v-model="lifecycleForm.reason" type="textarea" :rows="3" placeholder="请输入申请说明" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="showLifecycleDialog = false">取消</el-button>
+        <el-button type="primary" :loading="lifecycleSubmitting" @click="submitLifecycleOrder">提交审批</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
@@ -227,19 +344,45 @@
 import { ref, reactive, computed, onMounted } from 'vue'
 import { useRouter } from 'vue-router'
 import { useAuthStore } from '@/stores/auth'
-import { equipmentApi, equipmentTypeApi, orgApi, type Equipment, type EquipmentType } from '@/api/equipment'
+import {
+  equipmentApi,
+  equipmentTypeApi,
+  orgApi,
+  lifecycleApi,
+  lifecyclePhaseText,
+  lifecyclePhaseTag,
+  type Equipment,
+  type EquipmentType,
+  type LifecycleOrder,
+  type Workshop,
+} from '@/api/equipment'
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from 'element-plus'
 
 const router = useRouter()
 const authStore = useAuthStore()
 
-const canEdit = computed(() => authStore.hasRole('admin', 'engineer'))
+const canEdit = computed(() => authStore.hasRole('admin', 'supervisor', 'engineer'))
+const canApproveLifecycle = computed(() => authStore.hasRole('admin', 'supervisor'))
 const canDelete = computed(() => authStore.hasRole('admin'))
 
+const activeTab = ref('list')
 const loading = ref(false)
 const tableData = ref<Equipment[]>([])
 const total = ref(0)
 const equipmentTypes = ref<EquipmentType[]>([])
+const allWorkshops = ref<Workshop[]>([])
+const lifecycleOrders = ref<LifecycleOrder[]>([])
+const lifecycleLoading = ref(false)
+const lifecycleStatusFilter = ref('pending')
+const pendingLifecycleCount = ref(0)
+const showLifecycleDialog = ref(false)
+const lifecycleSubmitting = ref(false)
+const lifecycleTarget = ref<Equipment | null>(null)
+const lifecycleForm = reactive({
+  order_type: 'transfer',
+  to_workshop_id: undefined as number | undefined,
+  reason: '',
+})
 
 const queryParams = reactive({
   page: 1,
@@ -248,6 +391,7 @@ const queryParams = reactive({
   name: '',
   type_id: undefined as number | undefined,
   status: '',
+  lifecycle_phase: '',
 })
 
 const showCreateDialog = ref(false)
@@ -267,6 +411,7 @@ const form = reactive({
   spec: '',
   purchase_date: '',
   status: 'running',
+  lifecycle_phase: 'in_service',
   dedicated_maintenance_id: undefined as number | undefined,
 })
 
@@ -382,6 +527,7 @@ function handleReset() {
   queryParams.name = ''
   queryParams.type_id = undefined
   queryParams.status = ''
+  queryParams.lifecycle_phase = ''
   queryParams.page = 1
   loadData()
 }
@@ -399,6 +545,7 @@ function handleEdit(row: Equipment) {
   form.spec = row.spec || ''
   form.purchase_date = row.purchase_date || ''
   form.status = row.status
+  form.lifecycle_phase = row.lifecycle_phase || 'in_service'
   form.dedicated_maintenance_id = row.dedicated_maintenance_id
 
   // Set cascader value
@@ -523,15 +670,123 @@ function resetForm() {
   form.spec = ''
   form.purchase_date = ''
   form.status = 'running'
+  form.lifecycle_phase = 'in_service'
   form.dedicated_maintenance_id = undefined
   workshopValue.value = []
   formRef.value?.clearValidate()
+}
+
+function orderTypeText(t: string) {
+  return ({
+    acceptance: '验收投产',
+    transfer: '设备调拨',
+    mothball: '设备封存',
+    unseal: '设备启封',
+    scrap: '设备报废',
+  }[t] || t)
+}
+
+function workshopName(id?: number) {
+  if (!id) return '-'
+  const ws = allWorkshops.value.find(w => w.id === id)
+  return ws ? `${ws.factory_name ? ws.factory_name + '/' : ''}${ws.name}` : `#${id}`
+}
+
+async function loadWorkshops() {
+  try {
+    allWorkshops.value = (await orgApi.getWorkshops()).data || []
+  } catch {}
+}
+
+async function loadLifecycleOrders() {
+  lifecycleLoading.value = true
+  try {
+    const res = await lifecycleApi.listOrders(lifecycleStatusFilter.value || undefined)
+    lifecycleOrders.value = res.data?.items || []
+    if (lifecycleStatusFilter.value === 'pending') {
+      pendingLifecycleCount.value = lifecycleOrders.value.length
+    } else {
+      const pendingRes = await lifecycleApi.listOrders('pending')
+      pendingLifecycleCount.value = (pendingRes.data?.items || []).length
+    }
+  } catch {
+    ElMessage.error('加载生命周期单据失败')
+  } finally {
+    lifecycleLoading.value = false
+  }
+}
+
+function onTabChange(name: string | number) {
+  if (name === 'lifecycle') {
+    loadWorkshops()
+    loadLifecycleOrders()
+  }
+}
+
+function openLifecycleDialog(row: Equipment) {
+  lifecycleTarget.value = row
+  lifecycleForm.order_type = row.lifecycle_phase === 'commissioning'
+    ? 'acceptance'
+    : row.lifecycle_phase === 'mothballed'
+      ? 'unseal'
+      : 'transfer'
+  lifecycleForm.to_workshop_id = undefined
+  lifecycleForm.reason = ''
+  if (allWorkshops.value.length === 0) loadWorkshops()
+  showLifecycleDialog.value = true
+}
+
+async function submitLifecycleOrder() {
+  if (!lifecycleTarget.value) return
+  if (lifecycleForm.order_type === 'transfer' && !lifecycleForm.to_workshop_id) {
+    ElMessage.warning('请选择目标车间')
+    return
+  }
+  lifecycleSubmitting.value = true
+  try {
+    await lifecycleApi.createOrder({
+      equipment_id: lifecycleTarget.value.id,
+      order_type: lifecycleForm.order_type,
+      to_workshop_id: lifecycleForm.order_type === 'transfer' ? lifecycleForm.to_workshop_id : undefined,
+      reason: lifecycleForm.reason || undefined,
+    })
+    ElMessage.success('生命周期申请已提交，等待审批')
+    showLifecycleDialog.value = false
+    loadLifecycleOrders()
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.error || '提交申请失败')
+  } finally {
+    lifecycleSubmitting.value = false
+  }
+}
+
+async function handleApproveLifecycle(id: number) {
+  try {
+    await lifecycleApi.approveOrder(id)
+    ElMessage.success('已审批通过')
+    loadLifecycleOrders()
+    loadData()
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.error || '审批失败')
+  }
+}
+
+async function handleRejectLifecycle(id: number) {
+  try {
+    await lifecycleApi.rejectOrder(id)
+    ElMessage.success('已驳回申请')
+    loadLifecycleOrders()
+  } catch (err: any) {
+    ElMessage.error(err?.response?.data?.error || '驳回失败')
+  }
 }
 
 onMounted(() => {
   loadData()
   loadEquipmentTypes()
   loadOrganization()
+  loadWorkshops()
+  loadLifecycleOrders()
 })
 </script>
 
