@@ -96,22 +96,22 @@
                 <span class="equipment-name-link" @click="handleView(row)">{{ row.name }}</span>
               </template>
             </el-table-column>
-            <el-table-column prop="type_name" label="设备类型" width="120" />
-            <el-table-column prop="factory_name" label="工厂" width="120" show-overflow-tooltip />
-            <el-table-column prop="workshop_name" label="车间" width="120" show-overflow-tooltip />
-            <el-table-column label="运行状态" width="95" align="center">
+            <el-table-column prop="type_name" label="设备类型" min-width="120" show-overflow-tooltip />
+            <el-table-column prop="factory_name" label="工厂" min-width="120" show-overflow-tooltip />
+            <el-table-column prop="workshop_name" label="车间" min-width="120" show-overflow-tooltip />
+            <el-table-column label="运行状态" min-width="110" align="center">
               <template #default="{ row }">
                 <el-tag :type="getStatusType(row.status)" effect="light" round>{{ getStatusText(row.status) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="生命周期" width="105" align="center">
+            <el-table-column label="生命周期" min-width="115" align="center">
               <template #default="{ row }">
                 <el-tag :type="lifecyclePhaseTag(row.lifecycle_phase)" size="small">
                   {{ lifecyclePhaseText(row.lifecycle_phase) }}
                 </el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="操作" width="235" align="center" fixed="right">
+            <el-table-column label="操作" width="245" align="center" fixed="right">
               <template #default="{ row }">
                 <div class="operation-buttons">
                   <el-button size="small" type="primary" link @click="handleView(row)">

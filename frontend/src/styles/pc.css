@@ -188,7 +188,7 @@
   transition: all var(--transition-fast);
 }
 
-.el-button--primary {
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain) {
   background: var(--color-primary);
   border-color: var(--color-primary);
   color: #ffffff;
@@ -196,26 +196,26 @@
   box-shadow: 0 2px 8px rgba(10, 124, 255, 0.25);
 }
 
-.el-button--primary:hover {
+.el-button--primary:not(.is-link):not(.is-text):not(.is-plain):hover {
   background: var(--color-primary-hover);
   border-color: var(--color-primary-hover);
   box-shadow: 0 4px 16px rgba(10, 124, 255, 0.35);
   transform: translateY(-0.5px);
 }
 
-.el-button--success {
+.el-button--success:not(.is-link):not(.is-text):not(.is-plain) {
   background: var(--color-success);
   border-color: var(--color-success);
   color: #faf9f5;
 }
 
-.el-button--warning {
+.el-button--warning:not(.is-link):not(.is-text):not(.is-plain) {
   background: var(--color-warning);
   border-color: var(--color-warning);
   color: #faf9f5;
 }
 
-.el-button--danger {
+.el-button--danger:not(.is-link):not(.is-text):not(.is-plain) {
   background: var(--color-danger);
   border-color: var(--color-danger);
   color: #faf9f5;
@@ -579,7 +579,7 @@ kbd {
   vertical-align: middle !important;
 }
 
-/* 表头高度与字重紧凑化 */
+/* 表头单行展示，防止短汉字列头断行错位 */
 .el-table th.el-table__cell {
   padding: 10px 12px !important;
   background: var(--color-bg-secondary) !important;
@@ -589,29 +589,61 @@ kbd {
   border-bottom: 1px solid var(--color-border) !important;
 }
 
-/* 固定列阴影增强与背景实心化，避免横向滚动时被底层文字穿透 */
+.el-table th.el-table__cell .cell {
+  white-space: nowrap !important;
+}
+
+/* 兼容 Element Plus 2.13 sticky 固定列与旧版 fixed 容器，强制实心背景与边界裁剪 */
 .el-table__fixed-right,
 .el-table__fixed-left {
   background: var(--color-bg-card) !important;
   box-shadow: -4px 0 16px rgba(0, 0, 0, 0.06) !important;
 }
 
-.el-table__fixed-right .el-table__cell {
+.el-table__fixed-right .el-table__cell,
+.el-table td.el-table-fixed-column--right,
+.el-table td.el-table-fixed-column--left {
   background: var(--color-bg-card) !important;
 }
 
-/* 表格内部按钮专用规则：排除药丸样式与外边距，改为紧凑纯文字链接风格 */
+.el-table th.el-table-fixed-column--right,
+.el-table th.el-table-fixed-column--left {
+  background: var(--color-bg-secondary) !important;
+}
+
+.el-table td.el-table-fixed-column--right,
+.el-table th.el-table-fixed-column--right {
+  box-shadow: -6px 0 12px -6px rgba(0, 0, 0, 0.12);
+}
+
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--right,
+.el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--left {
+  background: var(--color-bg-secondary) !important;
+}
+
+.el-table .el-table__body tr:hover > td.el-table-fixed-column--right,
+.el-table .el-table__body tr:hover > td.el-table-fixed-column--left {
+  background: var(--color-bg-tertiary) !important;
+}
+
+.el-table .el-table__cell .cell {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 表格内部链接按钮专用规则：强制保持纯文字链接风格，禁止药丸实体背景 */
 .el-table .el-button--text,
-.el-table .el-button.is-link,
-.el-table .el-button--small {
+.el-table .el-button.is-link {
+  background: transparent !important;
+  border-color: transparent !important;
   border-radius: 6px !important;
-  padding: 4px 6px !important;
+  padding: 2px 6px !important;
   height: 26px !important;
   line-height: 26px !important;
   font-size: 12.5px !important;
   font-weight: 550 !important;
   box-shadow: none !important;
-  margin: 0 2px !important;
+  margin: 0 !important;
   white-space: nowrap !important;
   display: inline-flex !important;
   align-items: center !important;
@@ -620,20 +652,37 @@ kbd {
   transform: none !important;
 }
 
+.el-table .el-button--primary.is-link,
+.el-table .el-button--primary.el-button--text {
+  color: var(--color-primary) !important;
+}
+
+.el-table .el-button--warning.is-link {
+  color: var(--color-warning) !important;
+}
+
+.el-table .el-button--danger.is-link {
+  color: var(--color-danger) !important;
+}
+
+.el-table .el-button--info.is-link {
+  color: var(--color-text-secondary) !important;
+}
+
 .el-table .el-button.is-link:hover {
   background: var(--color-bg-tertiary) !important;
   transform: none !important;
 }
 
-/* 操作列容器统一样式：绝对禁止折行、强制单行横向排布 */
+/* 操作列容器统一样式：单行紧凑排列 */
 .operation-buttons {
   display: inline-flex !important;
   align-items: center !important;
   justify-content: center !important;
   flex-wrap: nowrap !important;
   white-space: nowrap !important;
-  gap: 2px !important;
-  width: 100% !important;
+  gap: 4px !important;
+  max-width: 100% !important;
 }
 
 .operation-buttons .el-button {
@@ -651,16 +700,24 @@ kbd {
 [data-theme="dark"] .el-table__fixed-left,
 [data-theme="dark"] .el-table__fixed-right .el-table__cell,
 [data-theme="dark"] .el-table__fixed-left .el-table__cell,
+[data-theme="dark"] .el-table td.el-table-fixed-column--right,
+[data-theme="dark"] .el-table td.el-table-fixed-column--left,
 .dark .el-table__fixed-right,
 .dark .el-table__fixed-left,
 .dark .el-table__fixed-right .el-table__cell,
-.dark .el-table__fixed-left .el-table__cell {
+.dark .el-table__fixed-left .el-table__cell,
+.dark .el-table td.el-table-fixed-column--right,
+.dark .el-table td.el-table-fixed-column--left {
   background: #18181c !important;
   box-shadow: -4px 0 16px rgba(0, 0, 0, 0.4) !important;
 }
 
 [data-theme="dark"] .el-table th.el-table__cell,
-.dark .el-table th.el-table__cell {
+[data-theme="dark"] .el-table th.el-table-fixed-column--right,
+[data-theme="dark"] .el-table th.el-table-fixed-column--left,
+.dark .el-table th.el-table__cell,
+.dark .el-table th.el-table-fixed-column--right,
+.dark .el-table th.el-table-fixed-column--left {
   background: #202026 !important;
   border-bottom: 1px solid rgba(255, 255, 255, 0.08) !important;
 }

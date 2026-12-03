@@ -46,6 +46,11 @@
   --bp-text-primary: #001f5c;
   --bp-text-secondary: #0038a8;
   --bp-text-muted: #5a73a3;
+  /* Opaque table surfaces so Element Plus sticky fixed columns never bleed through */
+  --bp-table-header-bg: #eef2f9;
+  --bp-table-stripe-bg: #f8fafd;
+  --bp-table-hover-bg: #e8eef8;
+  --bp-table-fixed-bg: #ffffff;
 }
 
 [data-ui-style="blueprint"][data-theme="dark"] {
@@ -61,6 +66,10 @@
   --bp-text-primary: #e2e8f0;
   --bp-text-secondary: #93c5fd;
   --bp-text-muted: #64748b;
+  --bp-table-header-bg: #132038;
+  --bp-table-stripe-bg: #101b30;
+  --bp-table-hover-bg: #182742;
+  --bp-table-fixed-bg: #0d1629;
 }
 
 /* --------------------------------------------------------------------------
@@ -304,6 +313,11 @@
    6. Tables (Telemetry Precision Matrix)
    -------------------------------------------------------------------------- */
 [data-ui-style="blueprint"] .el-table {
+  --el-table-bg-color: var(--bp-bg-card);
+  --el-table-tr-bg-color: var(--bp-bg-card);
+  --el-table-header-bg-color: var(--bp-table-header-bg);
+  --el-table-fixed-column-bg-color: var(--bp-table-fixed-bg);
+  --el-table-row-hover-bg-color: var(--bp-table-hover-bg);
   background: var(--bp-bg-card) !important;
   border: 1px solid var(--bp-cobalt-border) !important;
   border-radius: 3px !important;
@@ -311,26 +325,43 @@
 }
 
 [data-ui-style="blueprint"] .el-table th.el-table__cell {
-  background: var(--bp-cobalt-subtle) !important;
+  background: var(--bp-table-header-bg) !important;
   color: var(--bp-cobalt) !important;
   font-weight: 700 !important;
   font-size: 11.5px !important;
-  letter-spacing: 0.06em !important;
+  letter-spacing: 0.04em !important;
   text-transform: uppercase !important;
   border-bottom: 1px solid var(--bp-cobalt-border) !important;
 }
 
 [data-ui-style="blueprint"] .el-table td.el-table__cell {
+  background: var(--bp-table-fixed-bg) !important;
   font-size: 12.5px !important;
   border-bottom: 1px solid var(--bp-cobalt-border) !important;
 }
 
 [data-ui-style="blueprint"] .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-  background: rgba(0, 56, 168, 0.02) !important;
+  background: var(--bp-table-stripe-bg) !important;
 }
 
-[data-ui-style="blueprint"][data-theme="dark"] .el-table--striped .el-table__body tr.el-table__row--striped td.el-table__cell {
-  background: rgba(59, 130, 246, 0.03) !important;
+[data-ui-style="blueprint"] .el-table__body tr:hover > td.el-table__cell,
+[data-ui-style="blueprint"] .el-table--enable-row-hover .el-table__body tr:hover > td.el-table__cell {
+  background: var(--bp-table-hover-bg) !important;
+}
+
+[data-ui-style="blueprint"] .el-table th.el-table-fixed-column--right,
+[data-ui-style="blueprint"] .el-table th.el-table-fixed-column--left {
+  background: var(--bp-table-header-bg) !important;
+}
+
+[data-ui-style="blueprint"] .el-table td.el-table-fixed-column--right,
+[data-ui-style="blueprint"] .el-table td.el-table-fixed-column--left {
+  background: var(--bp-table-fixed-bg) !important;
+}
+
+[data-ui-style="blueprint"] .el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--right,
+[data-ui-style="blueprint"] .el-table--striped .el-table__body tr.el-table__row--striped td.el-table-fixed-column--left {
+  background: var(--bp-table-stripe-bg) !important;
 }
 
 /* --------------------------------------------------------------------------
@@ -347,17 +378,29 @@
   box-shadow: none !important;
 }
 
-[data-ui-style="blueprint"] .el-button--primary,
+[data-ui-style="blueprint"] .el-button--primary:not(.is-link):not(.is-text):not(.is-plain),
 [data-ui-style="blueprint"] .macos-primary-btn {
   background: var(--bp-cobalt) !important;
   border-color: var(--bp-cobalt) !important;
   color: #ffffff !important;
 }
 
-[data-ui-style="blueprint"] .el-button--primary:hover,
+[data-ui-style="blueprint"] .el-button--primary:not(.is-link):not(.is-text):not(.is-plain):hover,
 [data-ui-style="blueprint"] .macos-primary-btn:hover {
   background: var(--bp-cobalt-light) !important;
   border-color: var(--bp-cobalt-light) !important;
+}
+
+[data-ui-style="blueprint"] .el-button.is-link,
+[data-ui-style="blueprint"] .el-button.is-text {
+  background: transparent !important;
+  border-color: transparent !important;
+  padding: 2px 5px !important;
+}
+
+[data-ui-style="blueprint"] .el-button--primary.is-link,
+[data-ui-style="blueprint"] .el-button--primary.is-text {
+  color: var(--bp-cobalt) !important;
 }
 
 [data-ui-style="blueprint"] .el-input__wrapper,
