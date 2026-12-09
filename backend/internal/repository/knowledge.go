@@ -71,6 +71,21 @@ func (r *KnowledgeArticleRepository) Update(article *model.KnowledgeArticle) err
 	return r.db.Save(article).Error
 }
 
+// GetBySource returns the article derived from a given source entity
+// (e.g. source_type=repair, source_id=<order id>), or nil if none exists yet.
+// Used to make repair→knowledge conversion idempotent (update, not duplicate).
+func (r *KnowledgeArticleRepository) GetBySource(sourceType string, sourceID uint) (*model.KnowledgeArticle, error) {
+	var article model.KnowledgeArticle
+	err := r.db.Where("source_type = ? AND source_id = ?", sourceType, sourceID).First(&article).Error
+	if err != nil {
+		if err == gorm.ErrRecordNotFound {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &article, nil
+}
+
 func (r *KnowledgeArticleRepository) Delete(id uint) error {
 	return r.db.Delete(&model.KnowledgeArticle{}, id).Error
 }

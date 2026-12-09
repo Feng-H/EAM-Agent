@@ -96,6 +96,22 @@ func (s *KnowledgeService) ConvertFromRepair(orderID uint, title, faultPhenomeno
 		solution += "故障代码: " + repair.FaultCode
 	}
 
+	// Idempotent: if this repair order was already converted, refresh the
+	// existing article from the order instead of creating a duplicate.
+	if existing, err := s.knowledgeRepo.GetBySource("repair", orderID); err != nil {
+		return nil, err
+	} else if existing != nil {
+		existing.Title = title
+		existing.FaultPhenomenon = faultPhenomenon
+		existing.CauseAnalysis = causeAnalysis
+		existing.Solution = solution
+		existing.Tags = tags
+		if err := s.knowledgeRepo.Update(existing); err != nil {
+			return nil, err
+		}
+		return s.knowledgeRepo.GetByID(existing.ID)
+	}
+
 	article := &model.KnowledgeArticle{
 		Title:           title,
 		EquipmentTypeID: &repair.Equipment.TypeID, // Inherit from equipment

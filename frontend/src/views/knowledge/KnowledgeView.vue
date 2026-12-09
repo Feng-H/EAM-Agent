@@ -178,7 +178,7 @@
         </el-descriptions>
 
         <div class="detail-actions" v-if="canManage && currentArticle.source_type === 'repair'">
-          <el-button type="primary" size="small" @click="convertFromRepair(currentArticle.source_id!)">
+          <el-button type="primary" size="small" :loading="refreshingFromRepair" @click="convertFromRepairHandler(currentArticle.source_id!)">
             从维修单更新
           </el-button>
         </div>
@@ -243,6 +243,7 @@ import {
   createKnowledgeArticle,
   updateKnowledgeArticle,
   deleteKnowledgeArticle,
+  convertFromRepair,
   uploadManual,
   type KnowledgeArticle,
   type CreateKnowledgeArticleRequest
@@ -437,9 +438,28 @@ const submitUpload = async () => {
   }
 }
 
-const convertFromRepair = (orderId: number) => {
-  // TODO: Implement convert from repair
-  ElMessage.info('功能开发中')
+// Re-sync this article from its source repair order. Backend is idempotent:
+// re-converting an already-converted order refreshes the existing article.
+const refreshingFromRepair = ref(false)
+const convertFromRepairHandler = async (orderId: number) => {
+  if (!currentArticle.value) return
+  refreshingFromRepair.value = true
+  try {
+    const res = await convertFromRepair({
+      order_id: orderId,
+      title: currentArticle.value.title,
+      fault_phenomenon: currentArticle.value.fault_phenomenon || '',
+      cause_analysis: currentArticle.value.cause_analysis || '',
+      tags: currentArticle.value.tags || []
+    })
+    currentArticle.value = res.data
+    ElMessage.success('已从维修单同步更新')
+    loadArticles()
+  } catch (err) {
+    ElMessage.error('同步失败')
+  } finally {
+    refreshingFromRepair.value = false
+  }
 }
 
 onMounted(() => {
