@@ -98,10 +98,18 @@ func CanAccessFactory(user model.User, factoryID uint) bool {
 
 // FactoryIDs returns the factories this user may filter statistics by. For an
 // unrestricted user it returns nil, meaning "no filter".
+//
+// A scoped user with no factories gets an EMPTY (non-nil) slice, never nil:
+// callers universally test `ids != nil` to mean "restrict the query", and nil
+// must stay reserved for unrestricted or a factory-less user would silently
+// become global — the same hole the Text-to-SQL tool had.
 func FactoryIDs(user model.User) []uint {
 	scope := Resolve(user)
 	if scope.Unrestricted {
 		return nil
+	}
+	if scope.FactoryIDs == nil {
+		return []uint{}
 	}
 	return scope.FactoryIDs
 }
