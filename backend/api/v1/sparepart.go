@@ -2,6 +2,7 @@ package v1
 
 import (
 	"net/http"
+	"slices"
 	"strconv"
 
 	"github.com/ems/backend/internal/authz"
@@ -214,6 +215,25 @@ func GetInventory(c *gin.Context) {
 		PageSize:    query.PageSize,
 	}
 
+	// Factory scope: a scoped user only ever sees their factories' stock, and
+	// explicitly asking for another factory is 403 (same rule as analytics).
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		return
+	}
+	if allowed := authz.FactoryIDs(u); allowed != nil {
+		if query.FactoryID != nil {
+			if !slices.Contains(allowed, *query.FactoryID) {
+				c.JSON(http.StatusForbidden, gin.H{"error": "无权查看其他工厂库存"})
+				return
+			}
+			filter.FactoryIDs = []uint{*query.FactoryID}
+		} else {
+			filter.FactoryIDs = allowed
+		}
+	}
+
 	result, err := sparePartService.GetInventory(filter)
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
@@ -326,7 +346,12 @@ func StockOut(c *gin.Context) {
 // @Tags spareparts
 // @Router /spareparts/alerts [get]
 func GetLowStockAlerts(c *gin.Context) {
-	alerts, err := sparePartService.GetLowStockAlerts()
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		return
+	}
+	alerts, err := sparePartService.GetLowStockAlerts(authz.FactoryIDs(u))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return
@@ -379,6 +404,9 @@ func GetConsumptionRecords(c *gin.Context) {
 		DateTo:      query.DateTo,
 		Page:        query.Page,
 		PageSize:    query.PageSize,
+	}
+	if u, ok := currentUser(c); ok {
+		filter.FactoryIDs = authz.FactoryIDs(u)
 	}
 
 	result, err := sparePartService.GetConsumption(filter)
@@ -455,7 +483,12 @@ func CreateConsumption(c *gin.Context) {
 // @Tags spareparts
 // @Router /spareparts/statistics [get]
 func GetSparePartStatistics(c *gin.Context) {
-	stats, err := sparePartService.GetStatistics()
+	u, ok := currentUser(c)
+	if !ok {
+		c.JSON(http.StatusUnauthorized, gin.H{"error": "未登录"})
+		return
+	}
+	stats, err := sparePartService.GetStatistics(authz.FactoryIDs(u))
 	if err != nil {
 		c.JSON(http.StatusInternalServerError, gin.H{"error": err.Error()})
 		return

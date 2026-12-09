@@ -104,7 +104,13 @@ func (r *SparePartInventoryRepository) List(filter InventoryFilter) ([]model.Spa
 	if filter.SparePartID != nil {
 		query = query.Where("spare_part_id = ?", *filter.SparePartID)
 	}
-	if filter.FactoryID != nil {
+	if filter.FactoryIDs != nil {
+		if len(filter.FactoryIDs) == 0 {
+			query = query.Where("1 = 0")
+		} else {
+			query = query.Where("factory_id IN ?", filter.FactoryIDs)
+		}
+	} else if filter.FactoryID != nil {
 		query = query.Where("factory_id = ?", *filter.FactoryID)
 	}
 
@@ -182,8 +188,12 @@ func (r *SparePartInventoryRepository) UpdateQuantity(partID, factoryID uint, de
 	return r.db.Save(&inv).Error
 }
 
-func (r *SparePartInventoryRepository) GetLowStockAlerts() ([]LowStockAlert, error) {
+func (r *SparePartInventoryRepository) GetLowStockAlerts(scope []uint) ([]LowStockAlert, error) {
 	var alerts []LowStockAlert
+
+	if scope != nil && len(scope) == 0 {
+		return alerts, nil // scoped user with no factories sees no alerts
+	}
 
 	query := `
 		SELECT
@@ -199,10 +209,15 @@ func (r *SparePartInventoryRepository) GetLowStockAlerts() ([]LowStockAlert, err
 		INNER JOIN spare_parts sp ON spi.spare_part_id = sp.id
 		INNER JOIN factories f ON spi.factory_id = f.id
 		WHERE spi.quantity < COALESCE(sp.safety_stock, 0)
-		ORDER BY shortage DESC
 	`
+	args := []interface{}{}
+	if scope != nil {
+		query += " AND spi.factory_id IN ?"
+		args = append(args, scope)
+	}
+	query += " ORDER BY shortage DESC"
 
-	err := r.db.Raw(query).Scan(&alerts).Error
+	err := r.db.Raw(query, args...).Scan(&alerts).Error
 	return alerts, err
 }
 
@@ -234,6 +249,9 @@ func (r *SparePartConsumptionRepository) List(filter ConsumptionFilter) ([]model
 	if filter.TaskID != nil {
 		query = query.Where("task_id = ?", *filter.TaskID)
 	}
+	if filter.FactoryIDs != nil {
+		query = consumptionFactoryScope(query, filter.FactoryIDs)
+	}
 	if filter.DateFrom != "" {
 		if t, err := time.Parse("2006-01-02", filter.DateFrom); err == nil {
 			query = query.Where("created_at >= ?", t)
@@ -262,31 +280,48 @@ func (r *SparePartConsumptionRepository) List(filter ConsumptionFilter) ([]model
 }
 
 // Get statistics
-func (r *SparePartConsumptionRepository) GetStatistics() (map[string]int64, error) {
+// GetStatistics(scope) — scope nil means unrestricted (admin/global);
+// empty non-nil means the caller sees no factory-scoped numbers (default deny).
+// total_parts is catalog size and stays global either way.
+func (r *SparePartConsumptionRepository) GetStatistics(scope []uint) (map[string]int64, error) {
 	stats := make(map[string]int64)
 
-	// Total parts
+	// Total parts (global catalog)
 	var totalParts int64
 	r.db.Model(&model.SparePart{}).Count(&totalParts)
 	stats["total_parts"] = totalParts
 
+	if scope != nil && len(scope) == 0 {
+		stats["low_stock_count"] = 0
+		stats["monthly_consumption"] = 0
+		return stats, nil
+	}
+
 	// Low stock count
 	var lowStockCount int64
-	r.db.Raw(`
+	lowStockQuery := `
 		SELECT COUNT(*)
 		FROM spare_part_inventories spi
 		INNER JOIN spare_parts sp ON spi.spare_part_id = sp.id
 		WHERE spi.quantity < COALESCE(sp.safety_stock, 0)
-	`).Scan(&lowStockCount)
+	`
+	lowStockArgs := []interface{}{}
+	if scope != nil {
+		lowStockQuery += " AND spi.factory_id IN ?"
+		lowStockArgs = append(lowStockArgs, scope)
+	}
+	r.db.Raw(lowStockQuery, lowStockArgs...).Scan(&lowStockCount)
 	stats["low_stock_count"] = lowStockCount
 
 	// Monthly consumption
 	thisMonth := time.Now().Format("2006-01")
+	monthlyQuery := r.db.Model(&model.SparePartConsumption{}).
+		Where("spare_part_consumptions.created_at >= ?", thisMonth+"-01")
+	if scope != nil {
+		monthlyQuery = consumptionFactoryScope(monthlyQuery, scope)
+	}
 	var monthlyConsumption int64
-	r.db.Model(&model.SparePartConsumption{}).
-		Where("created_at >= ?", thisMonth+"-01").
-		Select("COALESCE(SUM(quantity), 0)").
-		Scan(&monthlyConsumption)
+	monthlyQuery.Select("COALESCE(SUM(spare_part_consumptions.quantity), 0)").Scan(&monthlyConsumption)
 	stats["monthly_consumption"] = monthlyConsumption
 
 	return stats, nil
@@ -349,19 +384,42 @@ type SparePartFilter struct {
 type InventoryFilter struct {
 	SparePartID *uint
 	FactoryID   *uint
-	LowStock    *bool
-	Page        int
-	PageSize    int
+	// FactoryIDs, when non-nil, restricts to the caller's authorized factories.
+	// Empty non-nil matches nothing (default deny); nil leaves FactoryID in charge.
+	FactoryIDs []uint
+	LowStock   *bool
+	Page       int
+	PageSize   int
 }
 
 type ConsumptionFilter struct {
 	SparePartID *uint
 	OrderID     *uint
 	TaskID      *uint
-	DateFrom    string
-	DateTo      string
-	Page        int
-	PageSize    int
+	// FactoryIDs, when non-nil, restricts to consumptions whose source order/task
+	// belongs to one of these factories. Empty non-nil matches nothing.
+	FactoryIDs []uint
+	DateFrom   string
+	DateTo     string
+	Page       int
+	PageSize   int
+}
+
+// consumptionFactoryScopederives a consumption's factory from its source order
+// or maintenance task (consumptions carry no factory_id of their own) and
+// restricts the query to factoryIDs. Empty set matches nothing (default deny).
+func consumptionFactoryScope(query *gorm.DB, factoryIDs []uint) *gorm.DB {
+	if len(factoryIDs) == 0 {
+		return query.Where("1 = 0")
+	}
+	return query.
+		Joins("LEFT JOIN repair_orders ro ON ro.id = spare_part_consumptions.order_id").
+		Joins("LEFT JOIN equipment ero ON ero.id = ro.equipment_id").
+		Joins("LEFT JOIN workshops wro ON wro.id = ero.workshop_id").
+		Joins("LEFT JOIN maintenance_tasks mt ON mt.id = spare_part_consumptions.task_id").
+		Joins("LEFT JOIN equipment emt ON emt.id = mt.equipment_id").
+		Joins("LEFT JOIN workshops wmt ON wmt.id = emt.workshop_id").
+		Where("COALESCE(wro.factory_id, wmt.factory_id) IN ?", factoryIDs)
 }
 
 type TransactionFilter struct {

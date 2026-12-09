@@ -249,8 +249,8 @@ func (s *SparePartService) GetInventory(filter repository.InventoryFilter) (*Inv
 	}, nil
 }
 
-func (s *SparePartService) GetLowStockAlerts() ([]repository.LowStockAlert, error) {
-	return s.inventoryRepo.GetLowStockAlerts()
+func (s *SparePartService) GetLowStockAlerts(scope []uint) ([]repository.LowStockAlert, error) {
+	return s.inventoryRepo.GetLowStockAlerts(scope)
 }
 
 // Consumption operations delegate to StockOut so inventory, transactions, and consumption stay in sync.
@@ -270,8 +270,8 @@ func (s *SparePartService) GetConsumption(filter repository.ConsumptionFilter) (
 	}, nil
 }
 
-func (s *SparePartService) GetStatistics() (*SparePartStatistics, error) {
-	stats, err := s.consumptionRepo.GetStatistics()
+func (s *SparePartService) GetStatistics(scope []uint) (*SparePartStatistics, error) {
+	stats, err := s.consumptionRepo.GetStatistics(scope)
 	if err != nil {
 		return nil, err
 	}
