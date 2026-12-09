@@ -63,3 +63,6 @@ tmp/
 temp/
 *.tmp
 .gstack/
+
+# Pi local project state (do not commit)
+.pi/
